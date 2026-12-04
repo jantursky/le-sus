@@ -16,7 +16,8 @@ It looks for:
 - loaders that execute fetched content, data theft and persistence;
 - planted or leaked credentials (masked, as are common secret shapes in quoted evidence);
 - dependency tricks: redirected sources in npm, Python, Cargo and Java projects, and a new package that pulls in one missing from the registry;
-- instruction files that try to steer a coding agent.
+- instruction files that try to steer a coding agent;
+- traps in documents and pictures: PDF scripts and launch actions, Office macros, remote templates and DDE, programs or scripts tucked into images, and text aimed at an AI assistant.
 
 Every finding names a file, and the report states what was not analyzed.
 
@@ -132,7 +133,7 @@ python3 web/build.py --serve
 
 ## What it cannot do
 
-This is an early version of static triage. Pattern matching can be evaded: loaders, data theft and persistence are matched within one file, and online checks cover npm only. Also, runtime behavior is not observed, and binaries, images, PDFs and Office files are not analyzed yet. A clean report does not mean a target is safe. For untrusted code you have to run, use a disposable sandbox with no credentials.
+This is an early version of static triage. Pattern matching can be evaded: loaders, data theft and persistence are matched within one file, and online checks cover npm only. Also, runtime behavior is not observed and binaries are not analyzed. Documents are not rendered, so text drawn with embedded fonts is missed, compiled macro code is not compared with its source, and data hidden in the pixels of a picture is not detected. A clean report does not mean a target is safe. For untrusted code you have to run, use a disposable sandbox with no credentials.
 
 ## Prior art
 

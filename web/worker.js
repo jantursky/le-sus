@@ -2,6 +2,9 @@
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.mjs";
 const WORK = "/work";
 const MAX_FILE = 2 * 1024 * 1024;
+const MAX_BINARY = 12 * 1024 * 1024;
+const BINARY = /\.(pdf|docx?|docm|dot[xm]?|xls[xmb]?|xlam|xlt[mx]|ppt[xm]?|pps[xm]|potm|ppam|rtf|png|jpe?g|gif|webp|bmp)$/i;
+const limitFor = (path) => (BINARY.test(path) ? MAX_BINARY : MAX_FILE);
 const MAX_TOTAL = 150 * 1024 * 1024;
 const MAX_METADATA = 150 * 1024 * 1024;
 const MAX_ARTIFACT = 60 * 1024 * 1024;
@@ -61,10 +64,11 @@ function split(path) {
 
 async function write(FS, parts, file, used) {
   // Oversized files are only reported, so their content is never read.
-  const oversized = file.size > MAX_FILE && !ARCHIVE.test(parts.at(-1));
-  used.bytes += oversized ? MAX_FILE : file.size;
+  const limit = limitFor(parts.at(-1));
+  const oversized = file.size > limit && !ARCHIVE.test(parts.at(-1));
+  used.bytes += oversized ? limit : file.size;
   if (used.bytes > MAX_TOTAL) throw new Error("This is more than 150 MB. Use the command line for large targets.");
-  const data = oversized ? new Uint8Array(MAX_FILE + 1) : new Uint8Array(await file.arrayBuffer());
+  const data = oversized ? new Uint8Array(limit + 1) : new Uint8Array(await file.arrayBuffer());
   FS.mkdirTree([WORK, ...parts.slice(0, -1)].join("/"));
   FS.writeFile([WORK, ...parts].join("/"), data);
 }
@@ -144,7 +148,7 @@ async function gather(pyodide, bridge, downloads, deadline) {
       let failure = "time limit reached, not downloaded";
       if (Date.now() < deadline) {
         try {
-          const body = await grab(downloads[position], MAX_FILE, REQUEST_TIME);
+          const body = await grab(downloads[position], limitFor(downloads[position]), REQUEST_TIME);
           if (!body) throw new Error("not found");
           saved = `${WORK}/part-${position}`;
           pyodide.FS.writeFile(saved, body);

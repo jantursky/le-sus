@@ -6,11 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ### Added
 
+- PDF, Office and picture files are read: scripts, launch actions and attachments in PDF; macros (their source is unpacked and analyzed), remote templates, DDE, Excel 4 macro sheets and embedded programs in Office and RTF files; programs, archives and scripts appended to or stored inside images; text in documents that tries to steer an AI assistant. Documents and images are read up to 12 MiB.
 - Check a public GitHub repository by link, without cloning it: command line (`https://github.com/owner/repo`, `github:owner/repo@ref`), MCP and browser demo. Files are taken one by one from the commit, so `export-ignore` cannot hide any, and each is verified against the commit.
 - Repository signals: new repository, new owner account, fork, single commit history, archived, and paths git itself refuses.
-
-### Added
-
 - Check a published npm or PyPI package by name, before installing it: command line (`npm:name@version`, `pypi:name==version`, `--against`), MCP and browser demo. Archives are verified against the registry checksum, read without installing, and compared with the release before; findings that are new are marked.
 - Registry signals for a package: malware advisories even after removal, a changed publisher, added or changed install scripts, new dependencies, lost build provenance, an archive that declares more than the registry shows, withdrawn or deprecated versions.
 - Python `.pth` startup files are reported, and `.whl` and `.egg` files are read as archives.

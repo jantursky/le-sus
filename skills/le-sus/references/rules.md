@@ -78,6 +78,23 @@
 | LS804 | low | History is a single commit |
 | LS805 | info | Repository is archived |
 | LS806 | high | Path that git itself refuses to check out |
+| LS901 | medium | PDF contains a script; the script is analyzed |
+| LS902 | high | PDF runs a script or starts a program on opening |
+| LS903 | high | PDF launch action |
+| LS904 | high or medium | Object, file or control inside a document; high for programs and objects updated on opening |
+| LS905 | medium | PDF sends or imports data, opens another file, or links to code, local files or programs |
+| LS906 | medium | PDF action name written with escapes |
+| LS911 | medium | Office document with VBA macros; the source is unpacked and analyzed |
+| LS912 | high | Macro that runs on its own and can run programs, use the network or builds names while running |
+| LS913 | medium | Macro that can run programs or use the network |
+| LS914 | high, medium or low | Document loads a template, object or other content from elsewhere |
+| LS915 | high | DDE field, DDE link or formula that starts a program |
+| LS916 | high | Excel 4 macro sheet |
+| LS917 | medium | Protected document whose content cannot be read |
+| LS921 | high | Program or archive appended to an image |
+| LS922 | high or medium | Script appended to an image, or stored in its text fields |
+| LS923 | medium or low | Text, encoded or unexplained data after the end of an image |
+| LS924 | medium | Text in a document or image that tries to steer an AI assistant |
 
 ## Limits
 
@@ -85,7 +102,9 @@ A scan that runs longer than two minutes stops and is incomplete. The MCP report
 
 LS701 to LS704 are patterns within one file, not program analysis: values passed between files, renamed functions and built-up strings get past them. Files that agent instructions point at are read in folder targets only.
 
-Files over 2 MiB, nested archives, binaries, git history and dependency folders are not analyzed, except files that an automatic trigger names. Anything unread other than images, fonts and git history prevents a "no known indicators" verdict. A scan stops at 20,000 files or 200 MiB. Package targets (`npm:`, `pypi:`) read the published archives, up to 60 MiB each; for PyPI up to 4 builds and 80 MiB per release, sources and portable wheels first. Any build left unread makes the result incomplete. The comparison counts text files. Signals about publishers and install scripts come from npm only. Dependencies are looked up, not read.
+PDF, Office, RTF and image files are read up to 12 MiB, with unpacked parts up to 8 MiB each and 48 MiB in all. They are not rendered: text drawn with embedded fonts and text in old binary Office files is missed, compiled macro code is not compared with its source, and pixels are not examined.
+
+Other files over 2 MiB, nested archives, binaries, git history and dependency folders are not analyzed, except files that an automatic trigger names. Anything unread other than images, fonts and git history prevents a "no known indicators" verdict. A scan stops at 20,000 files or 200 MiB. Package targets (`npm:`, `pypi:`) read the published archives, up to 60 MiB each; for PyPI up to 4 builds and 80 MiB per release, sources and portable wheels first. Any build left unread makes the result incomplete. The comparison counts text files. Signals about publishers and install scripts come from npm only. Dependencies are looked up, not read.
 
 Repository targets read one commit of a public GitHub repository: up to 3,000 files and 60 MiB, no history, no submodules, no Git LFS content, and dependency folders only where something runs or points at them. Files past the limit are still fetched, within 300 files and 10 MiB, when something runs or points at them.
 

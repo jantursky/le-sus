@@ -12,6 +12,7 @@ import zipfile
 import zlib
 from typing import Dict, Iterable, Iterator, List
 
+from . import formats
 from .model import Coverage, Finding, Source
 
 MAX_FILE = 2 * 1024 * 1024
@@ -19,8 +20,8 @@ MAX_TOTAL = 200 * 1024 * 1024
 MAX_FILES = 20000
 MEDIA = (b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"wOFF", b"wOF2", b"\x00\x00\x01\x00", b"\x00\x01\x00\x00", b"OTTO", b"\x00\x00\x00\x01Bud1")
 EXECUTABLE = (b"MZ", b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\x00asm")
-COMPILED = (".pyc", ".pyo", ".exe", ".dll", ".so", ".dylib", ".node", ".wasm", ".class", ".jar")
-TEXT = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".py", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".rb", ".php",
+COMPILED = (".pyc", ".pyo", ".exe", ".dll", ".so", ".dylib", ".node", ".wasm", ".class", ".jar", ".msi", ".msp", ".scr")
+TEXT = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".py", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".rb", ".php", ".vbs", ".vba", ".hta", ".svg",
         ".json", ".yml", ".yaml", ".toml", ".ini", ".cfg", ".md", ".mdx", ".txt", ".html", ".css", ".env", "npmrc")
 SKIPPED_DIRS = {"node_modules", ".venv", "venv", "__pycache__", ".next", ".codegraph"}
 # Python wheels and eggs are zip files under another name.
@@ -29,7 +30,7 @@ ARCHIVES = ZIPS + (".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz")
 DAMAGED = (OSError, EOFError, ValueError, NotImplementedError, RuntimeError, RecursionError, zipfile.BadZipFile, tarfile.TarError,
            zlib.error, lzma.LZMAError)
 # The most read for one tar member and the furthest position allowed inside a decompressed tar.
-MAX_READ = 2 * MAX_FILE
+MAX_READ = formats.MAX_BINARY + MAX_FILE
 MAX_STREAM = 1024 * 1024 * 1024
 COMPRESSION = ((b"\x1f\x8b", gzip.open), (b"BZh", bz2.open), (b"\xfd7zXZ\x00", lzma.open))
 # Strings that have no business inside an image or a font.
@@ -38,6 +39,15 @@ SCRIPTLIKE = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".py
 # What git itself keeps at the top of its directory.
 GIT_OWN = re.compile(r"^(?:HEAD|config|description|index|packed-refs|shallow|gc\.log|gc\.pid|[A-Z_]+_HEAD|[A-Z_]+MSG|MERGE_\w+|AUTO_MERGE|sharedindex\.\w+|\w*\.lock|gitk\.cache|\.DS_Store)$")
 GIT_HEAD = re.compile(rb"^(?:ref: |[0-9a-f]{40})")
+
+
+def limit(name: str) -> int:
+    """The largest file of this name that is read."""
+    return formats.MAX_BINARY if name.lower().endswith(formats.LARGE) else MAX_FILE
+
+
+def too_large(name: str) -> str:
+    return "larger than %d MiB" % (limit(name) // 1024 // 1024)
 
 
 class Disk:
@@ -217,7 +227,23 @@ def _decode(data: bytes, path: str, coverage: Coverage, notes: List[Finding]) ->
         notes.append(Finding("LS111", "medium", "Compiled or executable file that cannot be reviewed", path))
         coverage.skip("compiled or executable, not analyzed", path, incomplete=True)
         return
-    if data.startswith(MEDIA) and not lower.endswith(TEXT) and DRESSED.search(data):
+    found = formats.kind(data, path)
+    # Whether the name says what the content is. Under any other name the file is also treated as before,
+    # since a first line that imitates a format must not take a script out of the text analysis.
+    own = bool(found) and lower.endswith(formats.NAMES[found])
+    if found:
+        yield from formats.inspect(found, data, path, coverage, notes)
+        if own and (found in ("ooxml", "ole") or (found in ("pdf", "rtf") and b"\x00" in data)):
+            return
+    if len(data) > MAX_FILE:
+        if own and found in ("pdf", "rtf"):
+            coverage.skip("larger than 2 MiB, structure read but not the plain text", path, incomplete=found == "rtf")
+        elif own and found == "image" and not DRESSED.search(data):
+            coverage.skip("image or font, pixels not analyzed", path)
+        else:
+            coverage.skip("larger than 2 MiB as text, not analyzed", path, incomplete=True)
+        return
+    if (data.startswith(MEDIA) or (own and found == "image")) and not lower.endswith(TEXT) and DRESSED.search(data):
         notes.append(Finding("LS114", "medium", "Image or font file contains code", path))
         coverage.analyzed += 1
         # Analyze it as the script it can be run as.
@@ -226,13 +252,18 @@ def _decode(data: bytes, path: str, coverage: Coverage, notes: List[Finding]) ->
     if encoding == "utf-8-sig" and b"\x00" in data:
         if lower.endswith(TEXT):
             notes.append(Finding("LS110", "medium", "NUL bytes in a text file", path))
-        elif data.startswith(MEDIA):
-            coverage.skip("image or font, not analyzed", path)
+        elif data.startswith(MEDIA) or (own and found == "image"):
+            coverage.skip("image or font, pixels not analyzed", path)
             return
         else:
             coverage.skip("binary, not analyzed", path, incomplete=True)
             return
-    coverage.analyzed += 1
+    if own and found == "image":
+        # A picture without a single zero byte is still a picture.
+        coverage.skip("image or font, pixels not analyzed", path)
+        return
+    if not (own and found == "pdf"):
+        coverage.analyzed += 1
     yield Source(path, _text(data, encoding))
     if encoding in ("utf-16-le", "utf-16-be"):
         # Guessed, not declared. Interpreters may read these bytes as UTF-8, so look both ways.
@@ -248,13 +279,13 @@ def _file(full: str, shown: str, coverage: Coverage, budget: Budget) -> Iterator
             coverage.skip("symbolic link, not followed", shown, incomplete=True)
         elif not stat.S_ISREG(info.st_mode):
             coverage.skip("special file", shown, incomplete=True)
-        elif info.st_size > MAX_FILE:
-            coverage.skip("larger than 2 MiB", shown, incomplete=True)
+        elif info.st_size > limit(shown):
+            coverage.skip(too_large(shown), shown, incomplete=True)
         elif not budget.take(info.st_size):
             coverage.skip("scan limit reached", shown, incomplete=True)
         else:
             with fs.open(full) as handle:
-                yield from _decode(handle.read(MAX_FILE), shown, coverage, budget.notes)
+                yield from _decode(handle.read(limit(shown)), shown, coverage, budget.notes)
     except OSError:
         coverage.skip("unreadable", shown, incomplete=True)
 
@@ -377,6 +408,9 @@ def _archive(target: str, coverage: Coverage, budget: Budget) -> Iterator[Source
     try:
         if target.lower().endswith(ZIPS):
             with zipfile.ZipFile(target) as archive:
+                if formats.office.has_layout(archive.namelist()) and os.path.getsize(target) <= formats.MAX_BINARY:
+                    with open(target, "rb") as handle:
+                        yield from formats.inspect("ooxml", handle.read(), os.path.basename(target), coverage, budget.notes)
                 for item in archive.infolist():
                     if not item.is_dir():
                         yield from _member(item.filename, item.file_size, lambda: archive.open(item), coverage, budget)
@@ -443,8 +477,8 @@ def _member(name, size, opener, coverage: Coverage, budget: Budget) -> Iterator[
         name = name[2:]
     if name.startswith("/") or ".." in name.split("/"):
         coverage.skip("archive entry escapes its folder", name, incomplete=True)
-    if size > MAX_FILE:
-        coverage.skip("larger than 2 MiB", name, incomplete=True)
+    if size > limit(name):
+        coverage.skip(too_large(name), name, incomplete=True)
     elif not budget.take(size):
         coverage.skip("scan limit reached", name, incomplete=True)
     elif name.lower().endswith(ARCHIVES):
@@ -452,7 +486,7 @@ def _member(name, size, opener, coverage: Coverage, budget: Budget) -> Iterator[
     else:
         try:
             with opener() as handle:
-                data: bytes = handle.read(MAX_FILE)
+                data: bytes = handle.read(limit(name))
         except DAMAGED:
             coverage.skip("encrypted or damaged archive entry", name, incomplete=True)
             return

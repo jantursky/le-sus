@@ -191,7 +191,7 @@
       <div class="mosaic">
         <article class="cell teal"><h4>Code that starts itself</h4><p>Install scripts, editor tasks, git hooks, build configs and agent hooks.</p><code>"runOn": "folderOpen"</code></article>
         <article class="cell"><h4>Loaders and data theft</h4><p>Fetched content that gets executed, key stores being read, persistence.</p><code>.then(eval)</code></article>
-        <article class="cell sky"><h4>Things your editor hides</h4><p>Reordering and invisible characters, look alike letters, code pushed off screen.</p><code>U+202E U+200B</code></article>
+        <article class="cell sky"><h4>Things your editor hides</h4><p>Invisible and look alike characters, code pushed off screen, macros in documents, files tucked into pictures.</p><code>U+202E U+200B</code></article>
         <article class="cell mint"><h4>Dependency tricks</h4><p>Redirected sources in npm, Python, Cargo and Java projects, and packages missing from the registry.</p><code>"resolved": "http://…"</code></article>
         <article class="cell carbon"><h4>Traps for coding agents</h4><p>Instruction files that try to steer an agent or remove its permission prompts.</p><code>AGENTS.md</code></article>
         <article class="cell"><h4>Planted and leaked keys</h4><p>Tokens and private keys, masked wherever the report quotes them.</p><code>AKIA********</code></article>
@@ -257,7 +257,8 @@
       <h2>Fair questions</h2>
       <details><summary>Does a clean result mean it is safe?</summary><p>No. Pattern matching can be evaded and nothing is observed at runtime. Run untrusted code only in a disposable sandbox with no credentials.</p></details>
       <details><summary>Are my files uploaded?</summary><p>No. The scan happens in this tab. Only the options listed under privacy send anything out, and only when you choose them.</p></details>
-      <details><summary>What is not analyzed?</summary><p>Binaries, images, PDFs, Office files and the contents of dependencies. Online checks cover npm only.</p></details>
+      <details><summary>What about PDFs, Office files and pictures?</summary><p>Their structure is read: scripts, macros, remote templates, attached files and anything tucked after a picture. Nothing is rendered or run, and data hidden in pixels is not detected.</p></details>
+      <details><summary>What is not analyzed?</summary><p>Binaries, picture pixels and the contents of dependencies. Online checks of a project cover npm only.</p></details>
       <details><summary>Why would I need an API key?</summary><p>Only for the optional second opinion from Claude. The scan and the verdict never need one.</p></details>
       <details><summary>How big can a selection be?</summary><p>Up to 150 MB in the browser. Use the command line for larger targets.</p></details>
       <details><summary>Where are the rules?</summary><p>Each one is documented in the <a href="https://github.com/jantursky/le-sus/blob/main/skills/le-sus/references/rules.md">rules reference</a>.</p></details>

@@ -89,5 +89,5 @@ def to_markdown(
         shown = ", ".join("`%s`" % printable(p, 200, secrets=False) for p in paths[:SHOWN_PATHS])
         more = " and %d more" % (len(paths) - SHOWN_PATHS) if len(paths) > SHOWN_PATHS else ""
         lines.append("- %s (%d): %s%s" % (reason.capitalize(), len(paths), shown, more))
-    lines += ["- Never covered: behavior at runtime, contents of dependencies, binaries and images", ""]
+    lines += ["- Never covered: behavior at runtime, contents of dependencies, binaries and picture pixels", ""]
     return "\n".join(lines)

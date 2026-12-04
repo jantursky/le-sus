@@ -20,7 +20,7 @@ from typing import Callable, Dict, List, Optional
 
 from . import osv, registry
 from .model import Coverage, Finding, printable
-from .walker import MAX_FILE, SCRIPTLIKE, SKIPPED_DIRS, Memory
+from .walker import SCRIPTLIKE, SKIPPED_DIRS, Memory, limit, too_large
 
 PREFIXES = ("https://github.com/", "github:")
 HOSTS = ("api.github.com", "raw.githubusercontent.com")
@@ -251,11 +251,11 @@ def _sort(listing: Listing, entries: list, commit: str) -> None:
                 else:
                     coverage.skip("dependency or build folder, not analyzed", folder + "/", incomplete=True)
                 listing.held[path] = item
-            elif size > MAX_FILE:
-                coverage.skip("larger than 2 MiB", path, incomplete=True)
+            elif size > limit(path):
+                coverage.skip(too_large(path), path, incomplete=True)
             else:
                 wanted.append(item)
-    wanted.sort(key=lambda f: (not TRIGGERS.search(f.path), not f.path.lower().endswith(TEXTUAL), f.path.count("/"), f.path))
+    wanted.sort(key=lambda f: (not TRIGGERS.search(f.path), f.size > 2 * 1024 * 1024, not f.path.lower().endswith(TEXTUAL), f.path.count("/"), f.path))
     total = 0
     for item in wanted:
         if len(listing.files) >= MAX_FILES or total + item.size > MAX_BYTES:
@@ -289,8 +289,8 @@ def follow_up(listing: Listing) -> List[File]:
         item = listing.held.get(path)
         if item is None or path in listing.followed:
             continue
-        if item.size > MAX_FILE:
-            listing.coverage.skip("larger than 2 MiB", path, incomplete=True)
+        if item.size > limit(path):
+            listing.coverage.skip(too_large(path), path, incomplete=True)
         elif len(listing.followed) >= FOLLOW_FILES or sum(listing.followed.values()) + item.size > FOLLOW_BYTES:
             listing.coverage.skip("referenced file over the download limit, not read", path, incomplete=True)
             continue
@@ -330,7 +330,7 @@ def _collect(listing: Listing, files: List[File], fetch, deadline: float) -> Non
                 for item in files[start:]:
                     listing.coverage.skip("time limit reached, not downloaded", item.path, incomplete=True)
                 return
-            jobs = [(item, pool.submit(fetch, item.url, MAX_FILE)) for item in batch]
+            jobs = [(item, pool.submit(fetch, item.url, limit(item.path))) for item in batch]
             for item, job in jobs:
                 try:
                     save(listing, item, job.result())

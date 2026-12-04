@@ -1,6 +1,6 @@
 ---
 name: le-sus
-description: Investigate an untrusted repository, folder, file, zip/tar archive, published npm or PyPI package or public GitHub repository for malware and hidden behavior without running or installing anything, then report evidence and coverage. Use when asked whether code, a take-home task, a download, a dependency or an agent instruction file is suspicious, malicious or safe to run.
+description: Investigate an untrusted repository, folder, file, PDF, Office document, image, zip/tar archive, published npm or PyPI package or public GitHub repository for malware and hidden behavior without running or installing anything, then report evidence and coverage. Use when asked whether code, a take-home task, a download, a dependency or an agent instruction file is suspicious, malicious or safe to run.
 license: MIT
 compatibility: Needs Python 3.9 or newer, standard library only. Network access is optional.
 metadata:
@@ -46,6 +46,8 @@ Exit codes: `0` no known indicators, `1` needs review, `2` high-risk indicators,
 If Python is not available, say so and follow `references/investigation.md` by hand.
 
 ### 2. Investigate
+
+Do not open a suspicious document or picture in its own application to check it. Findings on paths with `#` or `!` come from inside a file: `report.docm#macro-1-Module1.vba` is unpacked macro source.
 
 The scanner finds leads. Judge them by reading the files, following `references/investigation.md`. `references/rules.md` explains every rule.
 

@@ -17,7 +17,7 @@ const VERDICTS = {
 
 // Families of rules, by the first digit of the rule number: name, digits, what a match means.
 const CHECKS = [
-  ["Disguised or risky code", "1", "Code that a reader is likely to miss, or that builds and runs commands."],
+  ["Hidden or risky content", "19", "Content a reader is likely to miss: disguised code, macros, scripts in documents, data tucked into images."],
   ["Starts by itself", "36", "Can run without you asking, for example on install or when the folder is opened."],
   ["Loaders and data theft", "7", "Moves code or data in a way that can hand control or secrets to someone else."],
   ["Dependencies and origin", "48", "Where the code and its packages come from, and what is known about that place."],
@@ -209,7 +209,7 @@ function finish({ report, markdown: text, context }) {
       const more = paths.length > 5 ? ` and ${paths.length - 5} more` : "";
       return element("li", "", `${reason} (${paths.length}): ${paths.slice(0, 5).join(", ")}${more}`);
     }),
-    element("li", "", "Never covered: behavior at runtime, contents of dependencies, binaries and images"),
+    element("li", "", "Never covered: behavior at runtime, contents of dependencies, binaries and picture pixels"),
   );
   results.hidden = false;
   document.body.classList.add("reported");

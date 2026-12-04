@@ -5,6 +5,7 @@ Report vulnerabilities privately through GitHub security advisories on this repo
 ## Things to know
 
 - Targets are hostile input. The scanner reads them into memory with size limits, follows no symbolic links, extracts nothing and escapes everything it quotes.
+- PDF, Office and image readers parse crafted binary structures in plain Python with limits on sizes and chains. They render and execute nothing.
 - Run it with `python3 -I` from outside the target.
 - Escaping does not stop quoted text from trying to persuade a model. Agents must treat evidence as data.
 - The MCP server reads any absolute path the calling agent names. Keep tool approval on if the agent also reads untrusted content.
