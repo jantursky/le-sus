@@ -55,6 +55,17 @@ class Hidden(Case):
         path = self.write("x.tar", good + b"A" * 512 + self.tar_bytes("evil.js", b"1"))
         self.assertEqual(self.outcome(path)[0], "INCOMPLETE")
 
+    def test_many_members_and_a_large_one_stay_readable(self):
+        path = os.path.join(self.root, "many.tar.gz")
+        with tarfile.open(path, "w:gz") as archive:
+            for index, size in enumerate([3 * 1024 * 1024] + [1024 * 1024] * 8):
+                info = tarfile.TarInfo("%d.txt" % index)
+                info.size = size
+                archive.addfile(info, io.BytesIO(b"a" * size))
+        _, coverage = investigate(path)
+        self.assertEqual(coverage.analyzed, 8)
+        self.assertEqual(list(coverage.skipped), ["larger than 2 MiB"])
+
     def test_ordinary_tar_stays_complete(self):
         for mode in ("w", "w:gz", "w:bz2", "w:xz"):
             path = os.path.join(self.root, "ok." + mode.replace(":", ""))
@@ -261,7 +272,9 @@ class Robust(Case):
         with zipfile.ZipFile(buffer, "w") as archive:
             archive.writestr("é.js", "1")
         data = buffer.getvalue()
-        samples = (data.replace("é".encode(), b"\xff\xfe"), data.replace(b"PK\x01\x02\x14\x03\x14\x00", b"PK\x01\x02\x14\x03\xff\x00"))
+        # Byte 6 of a central directory record is the version needed to extract; its value differs by platform.
+        needed = data.index(b"PK\x01\x02") + 6
+        samples = (data.replace("\u00e9".encode(), b"\xff\xfe"), data[:needed] + b"\xff" + data[needed + 1 :])
         for sample in samples:
             findings, coverage = investigate(self.write("a.zip", sample))
             self.assertEqual(verdict(findings, coverage), "INCOMPLETE")

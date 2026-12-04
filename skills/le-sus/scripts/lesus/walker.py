@@ -24,7 +24,7 @@ SKIPPED_DIRS = {"node_modules", ".venv", "venv", "__pycache__", ".next", ".codeg
 ARCHIVES = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz")
 DAMAGED = (OSError, EOFError, ValueError, NotImplementedError, RuntimeError, RecursionError, zipfile.BadZipFile, tarfile.TarError,
            zlib.error, lzma.LZMAError)
-# The largest single read and the furthest position allowed inside a decompressed tar.
+# The most read for one tar member and the furthest position allowed inside a decompressed tar.
 MAX_READ = 2 * MAX_FILE
 MAX_STREAM = 1024 * 1024 * 1024
 COMPRESSION = ((b"\x1f\x8b", gzip.open), (b"BZh", bz2.open), (b"\xfd7zXZ\x00", lzma.open))
@@ -256,10 +256,13 @@ class _Bounded:
 
     def __init__(self, raw) -> None:
         self.raw = raw
+        # Bytes read since the last member; some Python versions read big headers in pieces.
+        self.used = 0
 
     def read(self, size: int = -1) -> bytes:
-        if size < 0 or size > MAX_READ:
+        if size < 0 or self.used + size > MAX_READ:
             raise OSError("archive asks for too much at once")
+        self.used += size
         return self.raw.read(size)
 
     def seek(self, position: int, whence: int = 0) -> int:
@@ -279,13 +282,16 @@ def _tar(target: str, coverage: Coverage, budget: Budget) -> Iterator[Source]:
         stream = _Bounded(raw)
         with tarfile.open(fileobj=stream, mode="r:") as archive:
             for item in archive:
+                stream.used = 0
                 if item.isfile():
                     yield from _member(item.name, item.size, lambda: archive.extractfile(item), coverage, budget)
                 elif not item.isdir():
                     coverage.skip("link or special archive entry", item.name, incomplete=True)
+                stream.used = 0
             # tarfile stops quietly at a bad header; after a real end there is only padding.
             stream.seek(archive.offset)
             while True:
+                stream.used = 0
                 rest = stream.read(65536)
                 if rest.strip(b"\x00"):
                     coverage.skip("data after a damaged archive header", os.path.basename(target), incomplete=True)
