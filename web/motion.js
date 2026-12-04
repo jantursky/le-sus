@@ -53,3 +53,55 @@ export function copyButtons() {
     });
   }
 }
+
+// Light, dark or whatever the system says. The choice lasts as long as the tab: the page stores nothing.
+export function themeSwitch(box) {
+  const root = document.documentElement;
+  const buttons = [...box.querySelectorAll("[data-choice]")];
+  let fading;
+
+  const apply = (button) => {
+    const choice = button.dataset.choice;
+    if (choice === "system") delete root.dataset.theme;
+    else root.dataset.theme = choice;
+    box.dataset.at = buttons.indexOf(button);
+    box.classList.add("moved");
+    for (const other of buttons) {
+      other.setAttribute("aria-checked", String(other === button));
+      other.tabIndex = other === button ? 0 : -1;
+    }
+  };
+
+  function pick(button) {
+    if (button.getAttribute("aria-checked") === "true") return;
+    if (STILL) return apply(button);
+    if (!document.startViewTransition) {
+      root.classList.add("theming");
+      apply(button);
+      clearTimeout(fading);
+      return void (fading = setTimeout(() => root.classList.remove("theming"), 700));
+    }
+    const at = button.getBoundingClientRect();
+    const x = at.left + at.width / 2;
+    const y = at.top + at.height / 2;
+    const reach = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    const change = document.startViewTransition(() => apply(button));
+    // A transition that is skipped still applies the theme.
+    change.ready.then(() => root.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${reach}px at ${x}px ${y}px)`] },
+      { duration: 900, easing: EASE, pseudoElement: "::view-transition-new(root)" },
+    )).catch(() => {});
+  }
+
+  buttons.forEach((button, index) => {
+    button.addEventListener("click", () => pick(button));
+    button.addEventListener("keydown", (event) => {
+      const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const next = buttons[(index + step + buttons.length) % buttons.length];
+      next.focus();
+      pick(next);
+    });
+  });
+}
