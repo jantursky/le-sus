@@ -5,9 +5,9 @@ import sys
 import time
 from typing import Dict, Iterable, List, Optional, Tuple
 
-from . import __version__, follow, github, osv, package, registry, report
+from . import __version__, accept, follow, github, osv, package, progress, registry, report, sarif
 from .analyzers import agents, analyze, dependencies
-from .model import EXIT_CODES, FULL_TEXT, LOCKFILES, Coverage, Finding, Source, printable, verdict
+from .model import EXIT_CODES, FULL_TEXT, LOCKFILES, SEVERITIES, Coverage, Finding, Source, printable, verdict
 from .private import Plan
 from .walker import DISK, exists_inside, read_inside, walk
 
@@ -175,6 +175,24 @@ def _read_mentioned(target, mentioned, analyzed, findings, coverage, fs=DISK) ->
         position += 1
 
 
+RENDERERS = {"markdown": report.to_markdown, "json": report.to_json, "sarif": sarif.to_sarif}
+
+
+def exit_code(findings: List[Finding], coverage: Coverage, fail_on: Optional[str] = None) -> int:
+    """With a threshold, only findings at or above it fail; what was not read never passes."""
+    if not fail_on:
+        return EXIT_CODES[verdict(findings, coverage)]
+    failing = SEVERITIES[: SEVERITIES.index(fail_on) + 1]
+    found = {f.severity for f in findings}.intersection(failing)
+    if "high" in found:
+        return EXIT_CODES["HIGH-RISK INDICATORS"]
+    if found:
+        return EXIT_CODES["NEEDS REVIEW"]
+    if coverage.incomplete or not coverage.analyzed:
+        return EXIT_CODES["INCOMPLETE"]
+    return 0
+
+
 class _Parser(argparse.ArgumentParser):
     def error(self, message: str) -> None:
         """A mistake on the command line must not exit with the code of a verdict."""
@@ -188,33 +206,64 @@ def main(argv: Optional[List[str]] = None) -> int:
                         "or a public GitHub repository as https://github.com/owner/repo or github:owner/repo[@ref]")
     parser.add_argument("--against", default="", help="for a package: the earlier version to compare with (default: the release before)")
     parser.add_argument("--online", action="store_true", help="check npm packages against the public registry and OSV (sends names and locked versions)")
-    parser.add_argument("--format", choices=("markdown", "json"), default="markdown")
+    parser.add_argument("--format", choices=tuple(RENDERERS), default="markdown")
+    parser.add_argument("--fail-on", choices=SEVERITIES, help="exit 0 unless a finding of this severity or higher is reported; an incomplete scan still exits 3")
     parser.add_argument("--output", help="write the report to this new file instead of stdout")
+    parser.add_argument("--ignore", action="append", default=[], metavar="RULE[:PATTERN]", help="set aside findings of this rule, optionally only on paths matching the pattern; repeatable")
+    parser.add_argument("--baseline", help="set aside the findings listed in this file, as long as their files are unchanged; it must lie outside the target")
+    parser.add_argument("--write-baseline", help="write the findings of this scan to this new file outside the target")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
     named = package.is_package(args.target)
     linked = github.is_repository(args.target)
     if not (named or linked) and not os.path.exists(args.target):
-        print("le-sus: target not found", file=sys.stderr)
+        print("le-sus: target not found: %s" % printable(args.target, 400), file=sys.stderr)
         return 64
     if args.against and not named:
         print("le-sus: --against is only for npm: and pypi: targets", file=sys.stderr)
         return 64
+    local = None if named or linked else args.target
+    try:
+        # Mistakes in these must not cost a scan first.
+        ignored = [accept.parse_ignore(value) for value in args.ignore]
+        for option, value in (("--baseline", args.baseline), ("--write-baseline", args.write_baseline), ("--output", args.output)):
+            if value == "":
+                raise accept.BadAcceptance("%s: needs a file name, got an empty value" % option)
+        known = accept.load(args.baseline, local) if args.baseline else set()
+        if args.output:
+            accept.writable("--output", args.output)
+        if args.write_baseline:
+            accept.outside("--write-baseline", args.write_baseline, local)
+            accept.writable("--write-baseline", args.write_baseline)
+            if args.output and accept.same_new_file(args.output, args.write_baseline):
+                raise accept.BadAcceptance("--write-baseline and --output name the same file")
+    except accept.BadAcceptance as error:
+        print("le-sus: %s" % error, file=sys.stderr)
+        return 64
     try:
         summary = repository = None
         shown = args.target
-        if named:
-            # Naming a package or a repository is asking for it: this contacts where it is published.
-            findings, coverage, summary = package.investigate(args.target, args.against)
-        elif linked:
-            findings, coverage, repository = github.investigate(args.target, args.online)
-        else:
-            findings, coverage = investigate(args.target, args.online)
-            shown = os.path.abspath(args.target)
-        render = report.to_json if args.format == "json" else report.to_markdown
-        text = render(shown, findings, coverage, summary, repository)
+        with progress.shown(sys.stderr):
+            if named:
+                # Naming a package or a repository is asking for it: this contacts where it is published.
+                findings, coverage, summary = package.investigate(args.target, args.against)
+            elif linked:
+                findings, coverage, repository = github.investigate(args.target, args.online)
+            else:
+                findings, coverage = investigate(args.target, args.online)
+                shown = os.path.abspath(args.target)
+        accepted = None
+        if ignored or args.baseline:
+            if args.write_baseline:
+                # What an earlier baseline holds goes into the new one; what an option ignores does not.
+                judged = accept.apply(findings, coverage, ignored, set())[0]
+            findings, accepted = accept.apply(findings, coverage, ignored, known)
+        elif args.write_baseline:
+            judged = findings
+        text = RENDERERS[args.format](shown, findings, coverage, summary, repository, accepted)
     except (package.BadSpec, github.BadSpec) as error:
-        print("le-sus: %s" % error, file=sys.stderr)
+        option = getattr(error, "option", "target")
+        print("le-sus: %s %s: %s" % (option, printable(args.against if option == "--against" else args.target, 400), error), file=sys.stderr)
         return 64
     except Exception as error:  # a crash must never look like a verdict
         print("le-sus: investigation failed, result is INCOMPLETE (%s)" % type(error).__name__, file=sys.stderr)
@@ -224,8 +273,19 @@ def main(argv: Optional[List[str]] = None) -> int:
             with open(args.output, "x", encoding="utf-8") as handle:
                 handle.write(text)
         except OSError as error:
-            print("le-sus: cannot write report: %s" % error.strerror, file=sys.stderr)
+            print("le-sus: cannot write report to --output %s: %s" % (printable(args.output, 400), error.strerror), file=sys.stderr)
             return 64
     else:
         sys.stdout.buffer.write((text + "\n").encode("utf-8", errors="replace"))
-    return EXIT_CODES[verdict(findings, coverage)]
+    if args.write_baseline:
+        try:
+            held, left = accept.write(args.write_baseline, judged, coverage)
+        except accept.BadAcceptance as error:
+            print("le-sus: %s" % error, file=sys.stderr)
+            return 64
+        except OSError as error:
+            print("le-sus: cannot write --write-baseline %s: %s" % (printable(args.write_baseline, 400), error.strerror), file=sys.stderr)
+            return 64
+        note = "; %d rest on no file and cannot be listed" % left if left else ""
+        print("le-sus: baseline written with %d finding(s)%s" % (held, note), file=sys.stderr)
+    return exit_code(findings, coverage, args.fail_on)

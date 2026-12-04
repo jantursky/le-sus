@@ -4,6 +4,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-05
+
+### Added
+
+- `--format sarif` writes a SARIF 2.1.0 report; JSON reports carry a schema version and the tool version.
+- `--fail-on` picks the lowest severity that fails the command; an incomplete scan still exits 3.
+- `--ignore RULE[:pattern]`, `--baseline` and `--write-baseline` set judged findings aside. A baseline entry holds only while its file is unchanged, a baseline inside the target is refused, and reports count what was set aside.
+- On a terminal, a long scan says on standard error that it is still running.
+
+### Changed
+
+- Usage errors name the argument or path at fault. A report or baseline that could not be written is refused before the scan, and so is an empty file name.
+
+### Fixed
+
+- The title of a finding about a document that loads from elsewhere repeated the relationship type written in the document, unescaped.
+
 ## [1.4.0] - 2026-12-04
 
 ### Changed

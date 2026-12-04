@@ -224,6 +224,9 @@ def inspect_compound(data: bytes, path: str, coverage: Coverage, notes: List[Fin
     return sources
 
 
+PLAIN = re.compile(r"[a-z0-9]{1,40}")
+
+
 def _relationships(part: str, text: str, path: str, notes: List[Finding]) -> None:
     for element in RELATIONSHIP.findall(text):
         values = {key: html.unescape(value[1:-1]) for key, value in ATTRIBUTE.findall(element)}
@@ -233,11 +236,13 @@ def _relationships(part: str, text: str, path: str, notes: List[Finding]) -> Non
         target = values.get("Target", "")
         if kind == "hyperlink" or not remote(target):
             continue
+        # The document's author wrote it, so only a plain word may go into a title.
+        label = kind if PLAIN.fullmatch(kind) else "unusual relationship type"
         if kind in LOADS:
             severity = "medium" if kind.startswith("externallink") else "high"
-            note(notes, "LS914", severity, "Document loads a template or object from elsewhere (%s)" % kind, path, target)
+            note(notes, "LS914", severity, "Document loads a template or object from elsewhere (%s)" % label, path, target)
         else:
-            note(notes, "LS914", "medium" if target.startswith(("\\\\", "file:")) else "low", "Document fetches content from elsewhere (%s)" % kind, path, target)
+            note(notes, "LS914", "medium" if target.startswith(("\\\\", "file:")) else "low", "Document fetches content from elsewhere (%s)" % label, path, target)
 
 
 def inspect_package(data: bytes, path: str, coverage: Coverage, notes: List[Finding]) -> List[Source]:

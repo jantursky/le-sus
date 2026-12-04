@@ -51,7 +51,11 @@ METADATA = "registry metadata"
 
 
 class BadSpec(ValueError):
-    pass
+    """What was asked cannot be used; `option` names the argument at fault."""
+
+    def __init__(self, message: str, option: str = "target") -> None:
+        super().__init__(message)
+        self.option = option
 
 
 @dataclasses.dataclass(frozen=True)
@@ -267,7 +271,10 @@ def plan(spec: Spec, metadata: Optional[dict], against: str = "", now: Optional[
     latest = latest if isinstance(latest, str) else ""
     version = _resolve(spec.ecosystem, spec.version, metadata, listed, latest) if spec.version else latest
     if against:
-        against = _resolve(spec.ecosystem, against, metadata, listed, latest)
+        try:
+            against = _resolve(spec.ecosystem, against, metadata, listed, latest)
+        except BadSpec as error:
+            raise BadSpec(str(error), "--against")
     if version not in listed or (spec.ecosystem == "pypi" and not _pypi_files(version, metadata)):
         title = "Version is not on the public registry: removed or never published" if version else "Package has no published version"
         return Plan(spec, metadata, None, None, [Finding("LS415", "high", title, METADATA, 0, printable("%s %s" % (spec.name, version)))])
@@ -276,7 +283,7 @@ def plan(spec: Spec, metadata: Optional[dict], against: str = "", now: Optional[
     previous = release_of(earlier, metadata) if earlier and earlier in listed else None
     result = Plan(spec, metadata, release_of(version, metadata), previous)
     if against and not previous:
-        raise BadSpec("version to compare against is not published")
+        raise BadSpec("version to compare against is not published", "--against")
     result.findings = list(_signals(result, now))
     return result
 
@@ -476,6 +483,9 @@ def _read(release: Release, files: Dict[str, bytes], failures: Dict[str, str], d
             line, evidence = (t.strip().replace(release.version, "<version>") for t in (line, finding.evidence))
             key = (finding.rule, artifact.kind, inner, evidence, hashlib.sha256(line.encode("utf-8", "replace")).hexdigest())
             contents.findings.setdefault(key, dataclasses.replace(finding, path=label + inner))
+        for entry, content in coverage.digests.items():
+            # Entries that fold to one name here are all remembered, each under the name it has in the archive.
+            contents.coverage.remember(label + _inner(artifact.kind, entry), entry.replace(release.version, "<version>") + "\0" + content)
         contents.coverage.analyzed += coverage.analyzed
         contents.coverage.incomplete |= coverage.incomplete
         for reason, paths in coverage.skipped.items():
@@ -595,7 +605,7 @@ def investigate(
     """`fetch`, `get` and `send` do the requests; tests and hosts without sockets supply their own."""
     spec = parse(target)
     if against and not VERSION.match(against):
-        raise BadSpec("not a valid version to compare against")
+        raise BadSpec("not a valid version to compare against", "--against")
     try:
         metadata = json.loads(fetch(metadata_url(spec), MAX_METADATA))
         if not isinstance(metadata, dict):

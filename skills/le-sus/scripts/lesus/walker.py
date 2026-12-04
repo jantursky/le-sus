@@ -1,6 +1,7 @@
 """Reads a file, folder or archive into memory without writing or following links."""
 import bz2
 import gzip
+import hashlib
 import io
 import lzma
 import os
@@ -228,7 +229,25 @@ def _text(data: bytes, encoding: str) -> str:
     return data.decode(encoding, errors="replace").replace("\x00", " ")
 
 
+def _remembering(sources: Iterable[Source], data: bytes, path: str, coverage: Coverage, notes: List[Finding]) -> Iterator[Source]:
+    """Records, under every path that came out of these bytes, that it rests on them. Parts of documents and
+    pictures have paths of their own, and no path is ever traced back to its file by its spelling."""
+    content = hashlib.sha256(data).hexdigest()
+    paths = {path: None}
+    before = len(notes)
+    for source in sources:
+        paths[source.path] = None
+        yield source
+    paths.update((note.path, None) for note in notes[before:])
+    for found in paths:
+        coverage.remember(found, content)
+
+
 def _decode(data: bytes, path: str, coverage: Coverage, notes: List[Finding]) -> Iterator[Source]:
+    yield from _remembering(_decoded(data, path, coverage, notes), data, path, coverage, notes)
+
+
+def _decoded(data: bytes, path: str, coverage: Coverage, notes: List[Finding]) -> Iterator[Source]:
     lower = path.lower()
     encoding = _encoding(data)
     if lower.endswith(COMPILED) or data.startswith(EXECUTABLE):
@@ -420,7 +439,9 @@ def _archive(target: str, coverage: Coverage, budget: Budget) -> Iterator[Source
             with zipfile.ZipFile(target) as archive:
                 if formats.office.has_layout(archive.namelist()) and os.path.getsize(target) <= formats.MAX_BINARY:
                     with open(target, "rb") as handle:
-                        yield from formats.inspect("ooxml", handle.read(), os.path.basename(target), coverage, budget.notes)
+                        data = handle.read()
+                    name = os.path.basename(target)
+                    yield from _remembering(formats.inspect("ooxml", data, name, coverage, budget.notes), data, name, coverage, budget.notes)
                 for item in archive.infolist():
                     if not item.is_dir():
                         yield from _member(item.filename, item.file_size, lambda: archive.open(item), coverage, budget)

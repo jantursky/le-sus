@@ -1,3 +1,4 @@
+import hashlib
 import re
 from dataclasses import dataclass, field
 from typing import Dict, List
@@ -76,10 +77,17 @@ class Coverage:
     skipped: Dict[str, List[str]] = field(default_factory=dict)
     incomplete: bool = False
     online: str = "not requested"
+    # For each path a finding can carry, one digest of all the content read for it, in order and with repeats,
+    # so that a baseline can tell whether anything changed. Not part of any report.
+    digests: Dict[str, str] = field(default_factory=dict, repr=False)
 
     def skip(self, reason: str, path: str, incomplete: bool = False) -> None:
         self.skipped.setdefault(reason, []).append(path)
         self.incomplete = self.incomplete or incomplete
+
+    def remember(self, path: str, content: str) -> None:
+        """`content` is a digest of what a finding on this path rests on."""
+        self.digests[path] = hashlib.sha256((self.digests.get(path, "") + content).encode("utf-8", errors="surrogatepass")).hexdigest()
 
 
 @dataclass(frozen=True)
