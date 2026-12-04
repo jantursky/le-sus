@@ -232,6 +232,13 @@ button[aria-pressed="true"] { background: var(--text); border-color: var(--text)
 .key .agree { font: 400 14px/20px var(--sans); text-transform: none; }
 .key .agree .switch { width: 48px; padding: 0; border: 2px solid #9a9a9a; border-radius: 9999px; background: #ffffff; }
 .key .agree .switch:checked { background: var(--orange); border-color: var(--orange); }
+.chain { display: grid; gap: 12px; padding: 24px; margin-bottom: 32px; border: 2px dashed var(--steel); border-radius: 8px; overflow-wrap: anywhere; animation: rise 600ms var(--ease) backwards; }
+.chain.attack_chain_likely { border-color: #e5352b; }
+.chain.attack_chain_likely h3 { color: var(--high); }
+.chain ol { display: grid; gap: 12px; margin: 0; padding-left: 24px; }
+.chain li p { margin: 0; }
+.connected { display: grid; gap: 8px; padding-top: 8px; overflow-wrap: anywhere; min-width: 0; }
+.connected ul { display: grid; gap: 4px; margin: 0; padding-left: 60px; list-style: none; font: 400 12px/16px var(--mono); }
 .opinion { display: grid; gap: 4px; padding: 16px; border-radius: 8px; border: 2px dashed var(--steel); font-size: 14px; line-height: 20px; animation: rise 600ms var(--ease) backwards; }
 .opinion-label { font: 600 12px/16px var(--mono); text-transform: uppercase; }
 .opinion.likely_malicious { border-color: #e5352b; }

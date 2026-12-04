@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ### Added
 
+- Browser demo: verification can follow what the findings connect to. With separate consent it adds parts of up to 6 files that point at, or are pointed at by, the files with findings; Claude then says whether they form one chain of attack, and only steps that name a line really sent are shown. Explanations and verifications are included in the downloaded report, marked as a model's opinion.
 - PDF, Office and picture files are read: scripts, launch actions and attachments in PDF; macros (their source is unpacked and analyzed), remote templates, DDE, Excel 4 macro sheets and embedded programs in Office and RTF files; programs, archives and scripts appended to or stored inside images; text in documents that tries to steer an AI assistant. Documents and images are read up to 12 MiB.
 - Check a public GitHub repository by link, without cloning it: command line (`https://github.com/owner/repo`, `github:owner/repo@ref`), MCP and browser demo. Files are taken one by one from the commit, so `export-ignore` cannot hide any, and each is verified against the commit.
 - Repository signals: new repository, new owner account, fork, single commit history, archived, and paths git itself refuses.

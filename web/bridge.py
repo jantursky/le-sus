@@ -5,9 +5,10 @@ import re
 import urllib.error
 import urllib.parse
 
-from lesus import cli, github, osv, package, registry, report
+from lesus import cli, connections, github, osv, package, registry, report
+from lesus.analyzers import secrets
 from lesus.cli import investigate
-from lesus.model import MASK, Coverage, printable
+from lesus.model import KNOWN_SECRETS, LABELLED_SECRETS, MASK, Coverage, Source, printable
 from lesus.walker import DISK, read_inside, walk
 
 # The package or repository being checked, between planning the downloads and reading them.
@@ -18,8 +19,17 @@ _wanted_files = []
 # Surroundings offered for a second opinion: how many findings, and lines on each side.
 MOST_SNIPPETS = 12
 AROUND = 10
+# Further files that the ones with findings connect to, and how much of each.
+MOST_RELATED = 6
+HEAD_LINES = 60
 # Files that are secrets as a whole; nothing around a finding in them is ever offered.
-SECRET_FILE = re.compile(r"(?:^|/)(?:\.env[^/]*|[^/]*\.env|\.npmrc|\.pypirc|\.netrc|id_[a-z0-9]+|[^/]*\.(?:pem|key|p12|pfx|keystore)|credentials[^/]*)$", re.I)
+SECRET_FILE = re.compile(
+    r"(?:^|/)(?:\.env[^/]*|[^/]*\.env|\.npmrc|\.pypirc|\.netrc|\.git-credentials|\.htpasswd|\.pgpass|kubeconfig|id_[a-z0-9]+"
+    r"|[^/]*\.(?:pem|key|p12|pfx|keystore|jks|kdbx|tfstate|tfvars)|[^/]*(?:credential|secret|service[_-]?account|token)s?[^/]*\.(?:json|ya?ml|toml|ini|cfg|conf|properties|py|js|ts|txt)"
+    r"|credentials[^/]*)$", re.I)
+# A line that speaks of a secret may spell one out in a form no pattern knows.
+SPEAKS = re.compile(r"token|secret|passw|passphrase|api[_-]?key|private[_-]?key|credential|authorization", re.I)
+QUOTED = re.compile(r"([\"'`])(?:(?!\1)[^\\\n]|\\.){6,}\1")
 # Long unbroken runs may be a secret no pattern knows.
 LONG_RUN = re.compile(r"[A-Za-z0-9+/=_-]{40,}")
 
@@ -72,18 +82,88 @@ def _wanted(findings):
     return wanted
 
 
+def _shown(text, first, last):
+    """Numbered lines, with secrets and anything that might be one masked."""
+    rows = text.split("\n")
+    shown = []
+    for number in range(max(first, 1), min(last, len(rows)) + 1):
+        row = printable(rows[number - 1], 200)
+        if SPEAKS.search(row):
+            row = QUOTED.sub(lambda m: m.group(1) + MASK + m.group(1), row)
+        shown.append("%d: %s" % (number, LONG_RUN.sub(MASK, row)))
+    return shown
+
+
+def _holds_secrets(path, text):
+    """Judged on the content too: a file may not have been analyzed, or not under this name."""
+    return "PRIVATE KEY" in text or bool(SECRET_FILE.search(path) or KNOWN_SECRETS.search(text) or next(secrets.analyze(Source(path, text)), None))
+
+
 def _snippets(wanted, texts):
     snippets = []
     for (path, line), item in wanted.items():
         text = texts.get(path)
-        if text is None or "PRIVATE KEY" in text:
+        if text is None or _holds_secrets(path, text):
             continue
-        rows = text.split("\n")
-        first = max(line - AROUND, 1)
-        shown = ["%d: %s" % (number, LONG_RUN.sub(MASK, printable(rows[number - 1], 200)))
-                 for number in range(first, min(line + AROUND, len(rows)) + 1)]
-        snippets.append({"rule": item.rule, "path": printable(path, 400, secrets=False), "line": line, "lines": shown})
+        snippets.append({"rule": item.rule, "path": printable(path, 400, secrets=False), "line": line,
+                         "lines": _shown(text, line - AROUND, line + AROUND)})
     return snippets
+
+
+def _related(sources, findings, wanted, coverage):
+    """The files that connect to the ones with snippets, offered separately for the visitor to agree to.
+
+    Held back are the files held back from snippets, and further any in which something looks like a
+    secret at all. Links to a held file are not mentioned. If the scan did not get through every
+    file, nothing is offered, since an unread file cannot be vouched for.
+    """
+    nothing = {"links": [], "files": []}
+    if not wanted or any(reason.startswith(("time limit", "analysis failed", "scan limit")) for reason in coverage.skipped):
+        return nothing
+    try:
+        return _gather(sources, findings, wanted)
+    except (Exception, MemoryError):  # the report must survive whatever this meets
+        return nothing
+
+
+def _gather(sources, findings, wanted):
+    # Most serious first, as `wanted` was filled.
+    seeds = list(dict.fromkeys(path for path, _ in wanted))
+    secret = {f.path for f in findings if f.rule.startswith("LS2")}
+    links = connections.connect(sources, seeds)
+    ends = {end for link in links for end in (link.origin, link.target)}
+    texts = {}
+    for source in sources():
+        if source.path in ends or source.path in seeds:
+            texts.setdefault(source.path, source.text)
+
+    def held(path):
+        text = texts.get(path)
+        if text is None or path in secret or _holds_secrets(path, text):
+            return True
+        return path not in seeds and any(pattern.search(text) for pattern in LABELLED_SECRETS)
+
+    withheld = {path for path in ends if held(path)}
+    links = [link for link in links if link.origin not in withheld and link.target not in withheld]
+    others, windows, reached = [], {}, set(seeds)
+    pending = list(links)
+    while pending and len(others) < MOST_RELATED:
+        link = next((k for k in pending if (k.origin in reached) != (k.target in reached)), None)
+        if link is None:
+            break
+        pending.remove(link)
+        path = link.origin if link.target in reached else link.target
+        reached.add(path)
+        others.append(path)
+        # A file that points here is shown where it points; one pointed at, from its beginning.
+        windows[path] = (link.line - AROUND, link.line + AROUND) if path == link.origin else (1, HEAD_LINES)
+    sent = set(others) | {path for path in seeds if not held(path)}
+    name = lambda path: printable(path, 400, secrets=False)
+    return {
+        "links": [{"from": name(k.origin), "line": k.line, "to": name(k.target), "how": k.how}
+                  for k in links if k.origin in sent and k.target in sent],
+        "files": [{"path": name(p), "lines": _shown(texts[p], *windows[p])} for p in others],
+    }
 
 
 def surroundings(target, findings, fs=DISK):
@@ -106,6 +186,21 @@ def surroundings(target, findings, fs=DISK):
     return _snippets(wanted, texts)
 
 
+def related(target, findings, coverage, fs=DISK):
+    """What the files with serious findings connect to, within a folder, file or archive."""
+    def sources():
+        yield from walk(target, Coverage(), [], fs)
+        if fs.isdir(target):
+            # What triggers and instructions reach inside folders that are otherwise left out.
+            seen = set()
+            for path in cli.referenced(target, fs)[:200]:
+                if path not in seen and path.startswith(("node_modules/", "venv/", ".venv/")):
+                    seen.add(path)
+                    yield from read_inside(target, path, Coverage(), [], fs)
+
+    return _related(sources, findings, _wanted(findings), coverage)
+
+
 def scan(target, online, http):
     """The report for `target` as a JSON string holding both formats."""
     get, send = _requests(http)
@@ -115,6 +210,7 @@ def scan(target, online, http):
         "report": json.loads(report.to_json(shown, findings, coverage)),
         "markdown": report.to_markdown(shown, findings, coverage),
         "context": surroundings(target, findings),
+        "related": related(target, findings, coverage),
     })
 
 
@@ -156,14 +252,16 @@ def package_examine(saved, failures, http):
         "report": json.loads(report.to_json(shown, findings, coverage, summary)),
         "markdown": report.to_markdown(shown, findings, coverage, summary),
         "context": _snippets(wanted, texts),
+        "related": _related(lambda: package.sources(planned.release, files), findings, wanted, coverage),
     })
 
 
-def _answer(target, shown, findings, coverage, context, **summary):
+def _answer(target, shown, findings, coverage, context, connected=None, **summary):
     return {
         "report": json.loads(report.to_json(shown, findings, coverage, **summary)),
         "markdown": report.to_markdown(shown, findings, coverage, **summary),
         "context": context,
+        "related": connected or {"links": [], "files": []},
     }
 
 
@@ -224,5 +322,6 @@ def repository_examine(target, http):
     get, send = _requests(http)
     findings, coverage, summary = github.examine(listing, True, get, send)
     fs = listing.fs()
-    answer = _answer(target, str(listing.spec), findings, coverage, surroundings(fs.root, findings, fs), repository=summary)
+    answer = _answer(target, str(listing.spec), findings, coverage, surroundings(fs.root, findings, fs),
+                     connected=related(fs.root, findings, coverage, fs), repository=summary)
     return json.dumps(answer)

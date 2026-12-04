@@ -17,11 +17,11 @@ import tempfile
 import time
 import urllib.parse
 from datetime import datetime, timezone
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple, Iterator
 
 from . import osv, registry
 from .analyzers.common import load_json
-from .model import Coverage, Finding, printable
+from .model import Coverage, Finding, printable, Source
 from .walker import walk
 
 PREFIXES = ("npm:", "pypi:")
@@ -379,18 +379,19 @@ def _label(release: Release, artifact: Artifact) -> str:
     return "%s[%s]/" % (artifact.kind, printable("-".join(artifact.filename[:-4].split("-")[-3:]), 80, secrets=False))
 
 
-def texts(release: Release, files: Dict[str, bytes], wanted) -> Dict[str, str]:
-    """The text of the files named by finding paths."""
-    found: Dict[str, str] = {}
+def sources(release: Release, files: Dict[str, bytes]) -> Iterator[Source]:
+    """The text files of a release, named as findings name them."""
     for artifact in release.artifacts:
         if artifact.url not in files:
             continue
         with _saved(artifact, files[artifact.url]) as path:
             for source in walk(path, Coverage(), []):
-                shown = _label(release, artifact) + _inner(artifact.kind, source.path)
-                if shown in wanted:
-                    found[shown] = source.text
-    return found
+                yield Source(_label(release, artifact) + _inner(artifact.kind, source.path), source.text)
+
+
+def texts(release: Release, files: Dict[str, bytes], wanted) -> Dict[str, str]:
+    """The text of the files named by finding paths."""
+    return {s.path: s.text for s in sources(release, files) if s.path in wanted}
 
 
 Key = Tuple[str, str, str, str, str]  # rule, kind, path, evidence, the whole line

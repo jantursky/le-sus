@@ -1,5 +1,5 @@
 // Everything from a scanned target is placed with textContent, never as markup.
-import { explain, inquiry, payload, verify } from "./explain.js";
+import { appendix, explain, inquiry, payload, verify } from "./explain.js";
 import { backdrop } from "./field.js";
 import { copyButtons, smoothDetails } from "./motion.js";
 
@@ -44,6 +44,8 @@ const inDependencies = (path) => /^[^/]+\/(?:.*\/)?(?:node_modules|\.venv|venv|_
 let worker;
 let busy = false;
 let markdown = "";
+let connections = { files: [], links: [] };
+const opinions = { explanation: "", verification: "" };
 let label = "";
 let scanned;
 let snippets = [];
@@ -184,7 +186,7 @@ function describe({ package: about, repository }) {
   }));
 }
 
-function finish({ report, markdown: text, context }) {
+function finish({ report, markdown: text, context, related }) {
   busy = false;
   markdown = text;
   say("");
@@ -199,7 +201,7 @@ function finish({ report, markdown: text, context }) {
   describe(report);
   show(report.findings);
 
-  offer(report, context ?? []);
+  offer(report, context ?? [], related ?? { files: [], links: [] });
 
   const coverage = $("coverage");
   coverage.replaceChildren(
@@ -357,27 +359,66 @@ function files(findings) {
   $("files").replaceChildren(...(rows.length ? rows : [element("li", "note", "No file has a finding.")]));
 }
 
-function offer(report, context) {
+// What the visitor has agreed to send beyond the findings' own surroundings, or undefined.
+const connected = () => ($("share-links").checked && !$("connected").hidden ? connections : undefined);
+
+function preview() {
+  $("verify-preview").textContent = JSON.stringify(inquiry(scanned, snippets, connected()), null, 2);
+}
+
+function offer(report, context, related) {
   forget();
   scanned = report;
   snippets = context;
+  connections = related;
+  $("connected").hidden = !related.files.length && !related.links.length;
+  $("share-links").checked = false;
+  $("connected-label").textContent = related.files.length
+    ? `Also send parts of the ${plural(related.files.length, "connected file")} listed below, so that Claude can trace how the pieces fit.`
+    : "Also send how these files point at one another, so that Claude can trace how the pieces fit.";
+  // Names come from the target, so they are set apart from the page's own sentence.
+  $("connected-files").replaceChildren(...related.files.map((file) => element("li", "", file.path)));
   $("verify").hidden = !context.length;
   $("verify-none").hidden = Boolean(context.length);
   $("share").checked = false;
-  $("verify-preview").textContent = JSON.stringify(inquiry(report, context), null, 2);
+  preview();
   $("explain").hidden = !report.findings.length;
   $("explain-preview").textContent = JSON.stringify(payload(report), null, 2);
 }
 
 // Drops any explanation of an earlier scan, including one still arriving.
 function forget() {
+  stop();
+  clearExplanation();
+  clearVerification();
+}
+
+function stop() {
   asking?.abort();
   asking = undefined;
   $("explain-answer").textContent = "";
   $("explain-answer").hidden = true;
   $("explain-warning").hidden = true;
-  for (const node of $("findings").querySelectorAll(".opinion")) node.remove();
   tell("");
+}
+
+// A new request of one kind replaces the earlier answer of that kind, also in the report to download.
+function clearExplanation() {
+  opinions.explanation = "";
+  kept();
+}
+
+function clearVerification() {
+  opinions.verification = "";
+  $("chain").hidden = true;
+  $("chain-steps").replaceChildren();
+  for (const node of $("findings").querySelectorAll(".opinion")) node.remove();
+  kept();
+}
+
+function kept() {
+  const any = Boolean(opinions.explanation || opinions.verification);
+  $("download").textContent = any ? "Download report with Claude's opinion" : "Download report";
 }
 
 function tell(text, error = false) {
@@ -392,7 +433,8 @@ $("explain-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const key = $("key").value.trim();
   if (asking || !key) return tell(key ? "" : "Enter your API key first.", !key);
-  forget();
+  stop();
+  clearExplanation();
   const request = (asking = new AbortController());
   const answer = $("explain-answer");
   tell("Waiting for Claude. This can take a minute.");
@@ -411,6 +453,9 @@ $("explain-form").addEventListener("submit", async (event) => {
     });
     if (asking !== request) return;
     asking = undefined;
+    // Only an answer that arrived whole goes into the report.
+    if (note) opinions.explanation = appendix("Explanation by Claude", note, answer.textContent);
+    kept();
     tell(note);
   } catch (error) {
     if (asking !== request) return;
@@ -418,6 +463,37 @@ $("explain-form").addEventListener("submit", async (event) => {
     tell(error.message, true);
   }
 });
+
+const CHAIN = {
+  attack_chain_likely: "Claude traced a likely attack",
+  pieces_not_connected: "Claude found no connection in what it was shown",
+  cannot_tell: "Claude cannot tell how the pieces connect",
+};
+
+function connect(chain) {
+  $("chain").className = `chain ${chain.conclusion}`;
+  $("chain-title").textContent = CHAIN[chain.conclusion];
+  $("chain-text").textContent = chain.explanation;
+  $("chain-steps").replaceChildren(...chain.steps.map((step) => {
+    const item = element("li");
+    item.append(element("p", "where", `${step.file}, line ${step.line}`), element("p", "", step.what));
+    return item;
+  }));
+  const dropped = chain.unsupported ? ` ${plural(chain.unsupported, "step")} pointing at lines that were not sent ${chain.unsupported === 1 ? "was" : "were"} left out.` : "";
+  $("chain-note").textContent = `An opinion about the lines that were sent, not a finding of the scanner.${dropped}`;
+  $("chain").hidden = false;
+}
+
+// The verification as plain text for the downloaded report.
+function written(result, sent) {
+  const lines = [result.summary, "", CHAIN[result.chain.conclusion] + ".", result.chain.explanation];
+  result.chain.steps.forEach((step, index) => lines.push(`${index + 1}. ${step.file}, line ${step.line}: ${step.what}`));
+  for (const verdict of result.verdicts) {
+    const { rule, path, line } = sent[verdict.id];
+    lines.push("", `${rule} ${path}:${line}: ${OPINIONS[verdict.assessment]}`, verdict.reason, `Check next: ${verdict.check}`);
+  }
+  return lines.join("\n");
+}
 
 const OPINIONS = { likely_malicious: "Likely malicious", likely_harmless: "Likely harmless", cannot_tell: "Cannot tell" };
 
@@ -438,24 +514,33 @@ $("verify-send").addEventListener("click", async () => {
   if (asking) return;
   if (!key) return tell("Enter your API key first.", true);
   if (!$("share").checked) return tell("Tick the box to agree to sending those lines.", true);
-  forget();
+  stop();
+  clearVerification();
   const request = (asking = new AbortController());
   tell("Claude is reading the lines. This can take a minute.");
   try {
-    const result = await verify({ key, report: scanned, context: snippets, signal: request.signal });
+    const related = connected();
+    const result = await verify({ key, report: scanned, context: snippets, related, signal: request.signal });
     if (asking !== request || !result) return;
     asking = undefined;
     for (const verdict of result.verdicts) remark(snippets[verdict.id], verdict);
+    connect(result.chain);
+    const shown = related ? `, with ${plural(related.files.length, "connected file")}` : ", without connected files";
+    opinions.verification = appendix("Verification by Claude", `${result.note} Sent: lines around ${plural(snippets.length, "finding")}${shown}.`, written(result, snippets));
+    kept();
     $("explain-answer").textContent = result.summary;
     $("explain-answer").hidden = !result.summary;
     $("explain-warning").hidden = false;
-    tell(`${result.verdicts.length} of ${snippets.length} findings assessed, shown under each one. ${result.note}`);
+    tell(`${result.verdicts.length} of ${snippets.length} findings assessed, shown under each one, with the chain above them. ${result.note}`);
+    $("chain").scrollIntoView({ behavior: STILL ? "auto" : "smooth", block: "nearest" });
   } catch (error) {
     if (asking !== request) return;
     asking = undefined;
     tell(error.message, true);
   }
 });
+
+$("share-links").addEventListener("change", preview);
 
 $("explain-stop").addEventListener("click", () => {
   asking?.abort();
@@ -656,7 +741,7 @@ $("cancel").addEventListener("click", () => {
 
 $("download").addEventListener("click", () => {
   const link = element("a");
-  link.href = URL.createObjectURL(new Blob([markdown], { type: "text/markdown" }));
+  link.href = URL.createObjectURL(new Blob([markdown, opinions.verification, opinions.explanation], { type: "text/markdown" }));
   link.download = "le-sus-report.md";
   link.click();
   URL.revokeObjectURL(link.href);

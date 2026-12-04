@@ -116,7 +116,7 @@ No git and no clone. The commit's own file list is read and each file downloaded
 
 `web/` is a static page that runs the same scanner in the browser with [Pyodide](https://pyodide.org/). Files are not uploaded.
 
-Optionally, Claude gives a second opinion: it explains the findings, or checks the serious ones against up to 10 masked lines around each, which are sent only after you agree. This needs your own Anthropic API key, which stays in the tab. The browser sends the findings (rules, file paths, quoted lines with common secret shapes masked) straight to `api.anthropic.com`, and the page shows that data before you send it.
+Optionally, Claude gives a second opinion: it explains the findings, or checks the serious ones against up to 10 masked lines around each, which are sent only after you agree. With a further consent it also gets parts of up to 6 connected files (what runs or imports what) and traces whether they form a chain of attack. The answers can be downloaded with the report, marked as opinion. This needs your own Anthropic API key, which stays in the tab. The browser sends the findings (rules, file paths, quoted lines with common secret shapes masked) straight to `api.anthropic.com`, and the page shows that data before you send it.
 
 ```sh
 python3 web/build.py --serve

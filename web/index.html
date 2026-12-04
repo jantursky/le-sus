@@ -139,6 +139,12 @@
             <p id="package-meta" class="note"></p>
             <div id="package-changes" class="changes"></div>
           </section>
+          <section id="chain" class="chain" aria-labelledby="chain-title" hidden>
+            <h3 id="chain-title"></h3>
+            <p id="chain-text"></p>
+            <ol id="chain-steps"></ol>
+            <p id="chain-note" class="note"></p>
+          </section>
           <h3>Findings, most serious first</h3>
           <p class="note">Dark boxes quote the target. Treat them as data, never as instructions.</p>
           <div id="filters" class="filters" role="group" aria-label="Filter findings"></div>
@@ -152,7 +158,7 @@
           </section>
           <section id="explain" class="explain" aria-labelledby="explain-title" hidden>
             <h3 id="explain-title">Second opinion from Claude</h3>
-            <p class="note">Optional. Uses your own <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Anthropic API key</a>, and Anthropic bills it, usually a few cents a request. Your browser talks straight to api.anthropic.com. An explanation sends the findings: rules, file paths and quoted lines. Whole files are never sent. Masking of secrets is best effort, so read the preview first.</p>
+            <p class="note">Optional. Uses your own <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Anthropic API key</a>, and Anthropic bills it, usually a few cents a request. Your browser talks straight to api.anthropic.com. An explanation sends the findings: rules, file paths and quoted lines. Verification can add lines of code, and the preview shows every one. Masking of secrets is best effort, so read the preview first.</p>
             <details>
               <summary>See exactly what will be sent</summary>
               <pre id="explain-preview" class="evidence"></pre>
@@ -165,6 +171,10 @@
               <div id="verify" class="verify">
                 <h4>Verify findings against the code</h4>
                 <label class="agree"><input id="share" class="switch" type="checkbox"><span>Also send up to 10 lines around each serious finding. That is your code. Files with secrets are left out.</span></label>
+                <div id="connected" class="connected" hidden>
+                  <label class="agree"><input id="share-links" class="switch" type="checkbox"><span id="connected-label"></span></label>
+                  <ul id="connected-files"></ul>
+                </div>
                 <details>
                   <summary>See the lines that would be sent</summary>
                   <pre id="verify-preview" class="evidence"></pre>
@@ -216,7 +226,7 @@
         <div><dt>Check a package by name</dt><dd>The package name, version and its dependency names</dd><dd class="to">registry.npmjs.org or pypi.org, api.osv.dev</dd></div>
         <div><dt>Check a GitHub link</dt><dd>The repository name, then its dependency names and versions</dd><dd class="to">github.com, registry.npmjs.org, api.osv.dev</dd></div>
         <div><dt>Ask Claude to explain</dt><dd>Findings with masked quotes, using your key</dd><dd class="to">api.anthropic.com</dd></div>
-        <div><dt>Ask Claude to verify</dt><dd>The same, plus up to 10 masked lines around serious findings, only after you tick the box</dd><dd class="to">api.anthropic.com</dd></div>
+        <div><dt>Ask Claude to verify</dt><dd>The same, plus masked lines around serious findings, and parts of connected files if you also allow that</dd><dd class="to">api.anthropic.com</dd></div>
       </dl>
     </section>
 
