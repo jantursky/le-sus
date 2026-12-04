@@ -62,6 +62,8 @@ class Finding:
     path: str
     line: int = 0
     evidence: str = ""
+    # Only set when a package version is compared with an earlier one.
+    new: bool = False
 
 
 @dataclass

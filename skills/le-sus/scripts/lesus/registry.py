@@ -34,11 +34,35 @@ def _context() -> ssl.SSLContext:
     return context
 
 
+class _Pinned(urllib.request.HTTPRedirectHandler):
+    def __init__(self, hosts) -> None:
+        self.hosts = hosts
+
+    def redirect_request(self, request, handle, code, message, headers, new):
+        if not within(new, self.hosts):
+            raise urllib.error.URLError("redirect to another host refused")
+        return super().redirect_request(request, handle, code, message, headers, new)
+
+
+def within(url: str, hosts) -> bool:
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+    return parts.scheme == "https" and parts.netloc in hosts
+
+
+def open_url(request: urllib.request.Request, hosts, timeout: int):
+    """Opens a request that may be redirected only within `hosts`."""
+    opener = urllib.request.build_opener(_Pinned(hosts), urllib.request.HTTPSHandler(context=_context()))
+    return opener.open(request, timeout=timeout)
+
+
 def fetch(name: str) -> dict:
     url = BASE + urllib.parse.quote(name, safe="@")
     request = urllib.request.Request(url, headers={"User-Agent": "le-sus", "Accept": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=20, context=_context()) as response:
+        with open_url(request, ("registry.npmjs.org",), 20) as response:
             body = response.read(MAX_BODY + 1)
         if len(body) > MAX_BODY:
             raise ValueError("metadata too large for %s" % name)
@@ -62,6 +86,34 @@ def _age_days(meta: dict, now: datetime) -> Optional[int]:
 def _latest(meta: dict) -> dict:
     version = (meta.get("dist-tags") or {}).get("latest")
     return (meta.get("versions") or {}).get(version) or {}
+
+
+def _judge(report, meta: dict, pins: List[str], now: datetime) -> Tuple[List[Finding], List[str]]:
+    """What one package's metadata says, and which of its dependencies to look up as well."""
+    found: List[Finding] = []
+    children: List[str] = []
+    latest = _latest(meta)
+    published = meta.get("versions") or {}
+    noted = {"LS415": 0, "LS412": 0}
+    for version in pins:
+        if published and version not in published:
+            if noted["LS415"] < MAX_PER_NAME:
+                noted["LS415"] += 1
+                found.append(report("LS415", "high", "Locked version is not on the public registry", ": " + version))
+        elif version in published:
+            scripts = [s for s in INSTALL_SCRIPTS if s in (published[version].get("scripts") or {})]
+            if scripts and published[version] != latest and noted["LS412"] < MAX_PER_NAME:
+                noted["LS412"] += 1
+                found.append(report("LS412", "low", "Published package has install scripts", "@%s: %s" % (version, ", ".join(scripts))))
+    age = _age_days(meta, now)
+    if age is not None and age < NEW_DAYS:
+        found.append(report("LS411", "medium", "Package is very new", ": created %d day(s) ago" % age))
+        children = sorted(latest.get("dependencies") or {})
+    scripts = latest.get("scripts") or {}
+    hooks = [s for s in INSTALL_SCRIPTS if s in scripts]
+    if hooks:
+        found.append(report("LS412", "low", "Published package has install scripts", ": " + ", ".join(hooks)))
+    return found, children
 
 
 def check(
@@ -100,36 +152,19 @@ def check(
 
         try:
             meta = get(name)
+            found, children = _judge(report, meta, pinned.get(name, []), now)
         except Missing:
             yield report("LS410", "high", "Package is not on the public registry: removed, private or never published")
             continue
-        except (OSError, ValueError, http.client.HTTPException) as error:
+        # Metadata is written by publishers; an odd shape costs that one lookup, nothing else.
+        except (OSError, ValueError, TypeError, AttributeError, KeyError, RecursionError, http.client.HTTPException) as error:
             reason = printable(str(error))
             failed += 1
             coverage.incomplete = True
             continue
-        latest = _latest(meta)
-        published = meta.get("versions") or {}
-        noted = {"LS415": 0, "LS412": 0}
-        for version in pinned.get(name, []):
-            if published and version not in published:
-                if noted["LS415"] < MAX_PER_NAME:
-                    noted["LS415"] += 1
-                    yield report("LS415", "high", "Locked version is not on the public registry", ": " + version)
-            elif version in published:
-                found = [s for s in INSTALL_SCRIPTS if s in (published[version].get("scripts") or {})]
-                if found and published[version] != latest and noted["LS412"] < MAX_PER_NAME:
-                    noted["LS412"] += 1
-                    yield report("LS412", "low", "Published package has install scripts", "@%s: %s" % (version, ", ".join(found)))
-        age = _age_days(meta, now)
-        if age is not None and age < NEW_DAYS:
-            yield report("LS411", "medium", "Package is very new", ": created %d day(s) ago" % age)
-            for child in sorted(latest.get("dependencies") or {}):
-                queue.insert(0, (child, path, name))
-        scripts = latest.get("scripts") or {}
-        hooks = [s for s in INSTALL_SCRIPTS if s in scripts]
-        if hooks:
-            yield report("LS412", "low", "Published package has install scripts", ": " + ", ".join(hooks))
+        yield from found
+        for child in children:
+            queue.insert(0, (child, path, name))
     coverage.online = "%d package(s) looked up, %d failed" % (done, failed)
     if failed:
         coverage.online += " (last error: %s)" % reason

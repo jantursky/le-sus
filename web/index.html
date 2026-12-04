@@ -40,6 +40,10 @@
         <section id="drop" class="drop" aria-label="Choose what to scan">
           <i class="mark tl"></i><i class="mark tr"></i><i class="mark bl"></i><i class="mark br"></i>
           <svg class="ants" aria-hidden="true"><rect x="1" y="1" rx="4"></rect></svg>
+          <div class="tabs" role="tablist" aria-label="What to check">
+            <button id="tab-files" type="button" role="tab" aria-selected="true" aria-controls="pane-files">Files</button>
+            <button id="tab-package" type="button" role="tab" aria-selected="false" aria-controls="pane-package" tabindex="-1">Package by name</button>
+          </div>
           <div class="intake" aria-hidden="true">
             <svg viewBox="0 0 120 88" width="120" height="88">
               <g class="sheet left"><path d="M30 14h30l10 10v46H30z"></path><path d="M38 34h22M38 42h16M38 50h20"></path></g>
@@ -48,22 +52,38 @@
               <g class="monocle"><circle cx="78" cy="56" r="17"></circle><path d="M90 68l14 14"></path></g>
             </svg>
           </div>
-          <p class="drop-title">Drop a file, folder or archive</p>
-          <p class="drop-hint">Anywhere on this page works. Zip and tar are read without extracting.</p>
-          <div class="actions">
-            <button id="choose-file" type="button" class="solid">Choose file or archive</button>
-            <button id="choose-folder" type="button">Choose folder</button>
-            <button id="sample" type="button" class="text">Try a sample</button>
+          <div class="panes">
+            <div id="pane-files" class="pane" role="tabpanel" aria-labelledby="tab-files">
+              <p class="drop-title">Drop a file, folder or archive</p>
+              <p class="drop-hint">Anywhere on this page works. Zip and tar are read without extracting.</p>
+              <div class="actions">
+                <button id="choose-file" type="button" class="solid">Choose file or archive</button>
+                <button id="choose-folder" type="button">Choose folder</button>
+                <button id="sample" type="button" class="text">Try a sample</button>
+              </div>
+              <input id="file" type="file" hidden>
+              <input id="folder" type="file" webkitdirectory hidden>
+              <label class="option">
+                <input id="online" class="switch" type="checkbox">
+                <span class="option-text">
+                  <span class="option-title">Also check npm packages online <span class="state" aria-hidden="true"></span></span>
+                  <span>Sends package names and versions to registry.npmjs.org and api.osv.dev. Leave it off for private projects.</span>
+                </span>
+              </label>
+            </div>
+            <div id="pane-package" class="pane off" role="tabpanel" aria-labelledby="tab-package">
+              <p class="drop-title">Check a package before you install it</p>
+              <p class="drop-hint">From npm or PyPI, compared with the release before.</p>
+              <form id="package-form" class="by-name">
+                <label for="package" class="unseen">Package to check</label>
+                <div>
+                  <input id="package" type="text" placeholder="npm:left-pad or pypi:six" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+                  <button id="package-send" type="submit" class="solid">Check package</button>
+                </div>
+              </form>
+              <p class="pane-note">The name goes to its registry and to api.osv.dev. The package is downloaded and read here. Nothing is installed.</p>
+            </div>
           </div>
-          <input id="file" type="file" hidden>
-          <input id="folder" type="file" webkitdirectory hidden>
-          <label class="option">
-            <input id="online" class="switch" type="checkbox">
-            <span class="option-text">
-              <span class="option-title">Also check npm packages online <span class="state" aria-hidden="true"></span></span>
-              <span>Sends package names and versions to registry.npmjs.org and api.osv.dev. Leave it off for private projects.</span>
-            </span>
-          </label>
         </section>
 
         <section id="stage" class="stage" aria-label="Scan in progress" hidden>
@@ -114,6 +134,11 @@
 
       <div class="wrap columns">
         <div class="primary-column">
+          <section id="package-card" class="package-card" aria-labelledby="package-name" hidden>
+            <h3 id="package-name"></h3>
+            <p id="package-meta" class="note"></p>
+            <div id="package-changes" class="changes"></div>
+          </section>
           <h3>Findings, most serious first</h3>
           <p class="note">Dark boxes quote the target. Treat them as data, never as instructions.</p>
           <div id="filters" class="filters" role="group" aria-label="Filter findings"></div>
@@ -188,6 +213,7 @@
       <dl class="ledger">
         <div><dt>Scan</dt><dd>Nothing from your files</dd><dd class="to ok">Nowhere</dd></div>
         <div><dt>Tick online checks</dt><dd>Package names and locked versions</dd><dd class="to">registry.npmjs.org, api.osv.dev</dd></div>
+        <div><dt>Check a package by name</dt><dd>The package name, version and its dependency names</dd><dd class="to">registry.npmjs.org or pypi.org, api.osv.dev</dd></div>
         <div><dt>Ask Claude to explain</dt><dd>Findings with masked quotes, using your key</dd><dd class="to">api.anthropic.com</dd></div>
         <div><dt>Ask Claude to verify</dt><dd>The same, plus up to 10 masked lines around serious findings, only after you tick the box</dd><dd class="to">api.anthropic.com</dd></div>
       </dl>

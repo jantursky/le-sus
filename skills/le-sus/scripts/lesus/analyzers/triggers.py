@@ -2,7 +2,7 @@
 import re
 from typing import Iterator
 
-from ..model import Finding, Source
+from ..model import Finding, Source, printable
 from .common import finding, load_json, matches
 
 LIFECYCLE = ("preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare")
@@ -27,6 +27,9 @@ NPM_RUNS = re.compile(r"^[ \t]*(script-shell|node-options|git|shell|onload-scrip
 NODE_LOADS = re.compile(r"(?:^|[\s\"'])(?:--require|-r|--import|--loader|--experimental-loader)(?=[\s=])")
 PLAIN_PROGRAM = re.compile(r"^[\"']?(?:(?:/usr)?(?:/local)?/bin/)?(?:bash|sh|zsh|dash|git|pwsh|powershell(?:\.exe)?|cmd(?:\.exe)?)[\"']?[ \t\r]*$")
 PR_TARGET = re.compile(r"\bpull_request_target\b")
+# Python runs these lines of a .pth file every time it starts.
+PTH_RUNS = ("import ", "import\t")
+PTH_RISKY = re.compile(r"base64|\bexec\b|\beval\b|\bcompile\(|https?://|subprocess|os\.system|urlopen|socket|marshal")
 DIRECT = {
     ".envrc": "Runs when a shell enters the folder (direnv)",
     ".pnpmfile.cjs": "Runs during pnpm installs",
@@ -75,6 +78,8 @@ def analyze(source: Source) -> Iterator[Finding]:
         yield from matches(source, CONTAINER, "LS305", "medium", "Dev container runs a command automatically")
     if BUILD_CONFIG.match(source.name):
         yield from matches(source, GUARDED_REQUIRE, "LS306", "medium", "Build config loads a package and swallows failure; check that package")
+    if source.name.endswith(".pth"):
+        yield from _startup(source)
     if source.name == "setup.py":
         yield finding(source, "LS307", "low", "setup.py executes during source installs")
     if HUSKY.search(path):
@@ -89,6 +94,15 @@ def analyze(source: Source) -> Iterator[Finding]:
         yield from matches(source, RISKY, "LS311", "medium", "Makefile fetches or decodes something", limit=1)
     if "/.github/workflows/" in path:
         yield from matches(source, PR_TARGET, "LS312", "medium", "Workflow runs with repository secrets on outside pull requests", limit=1)
+
+
+def _startup(source: Source) -> Iterator[Finding]:
+    # Split the way Python may, on more than newlines. Every line is judged; the worst are shown.
+    runs = [(number, line) for number, line in enumerate(source.text.splitlines(), 1) if line.startswith(PTH_RUNS)]
+    runs.sort(key=lambda item: not PTH_RISKY.search(item[1]))
+    for number, line in runs[:3]:
+        severity = "high" if PTH_RISKY.search(line) else "medium"
+        yield Finding("LS316", severity, "Runs every time Python starts (.pth file)", source.path, number, printable(line))
 
 
 def _npm_runs(source: Source) -> Iterator[Finding]:

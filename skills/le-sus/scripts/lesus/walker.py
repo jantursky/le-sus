@@ -21,7 +21,9 @@ COMPILED = (".pyc", ".pyo", ".exe", ".dll", ".so", ".dylib", ".node", ".wasm", "
 TEXT = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".py", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".rb", ".php",
         ".json", ".yml", ".yaml", ".toml", ".ini", ".cfg", ".md", ".mdx", ".txt", ".html", ".css", ".env", "npmrc")
 SKIPPED_DIRS = {"node_modules", ".venv", "venv", "__pycache__", ".next", ".codegraph"}
-ARCHIVES = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz")
+# Python wheels and eggs are zip files under another name.
+ZIPS = (".zip", ".whl", ".egg")
+ARCHIVES = ZIPS + (".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz")
 DAMAGED = (OSError, EOFError, ValueError, NotImplementedError, RuntimeError, RecursionError, zipfile.BadZipFile, tarfile.TarError,
            zlib.error, lzma.LZMAError)
 # The most read for one tar member and the furthest position allowed inside a decompressed tar.
@@ -257,7 +259,7 @@ def _git(git: str, prefix: str, coverage: Coverage, budget: Budget, bare: bool =
 
 def _archive(target: str, coverage: Coverage, budget: Budget) -> Iterator[Source]:
     try:
-        if target.lower().endswith(".zip"):
+        if target.lower().endswith(ZIPS):
             with zipfile.ZipFile(target) as archive:
                 for item in archive.infolist():
                     if not item.is_dir():

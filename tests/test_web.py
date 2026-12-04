@@ -47,6 +47,32 @@ class Bridge(Case):
         self.assertEqual(self.scan(True, http)["report"]["verdict"], "INCOMPLETE")
 
 
+class Packages(Case):
+    def test_planned_downloaded_and_examined(self):
+        from test_package import Npm, quiet
+
+        source = Npm()
+        url = source.release("1.0.0", "2025-01-01", {"setup.js": "fetch(u).then(r=>r.text()).then(t=>eval(t));\n"})
+        address = json.loads(bridge.package_address("npm:demo-kit"))
+        self.assertEqual(address, {"url": "https://registry.npmjs.org/demo-kit"})
+        metadata = json.dumps(source.metadata)
+        self.assertEqual(json.loads(bridge.package_plan("npm:demo-kit", metadata)), {"downloads": [url]})
+        saved = self.write("download-0", source.files[url])
+        answer = answers(200, {"results": [{}]})
+        result = json.loads(bridge.package_examine(json.dumps({url: saved}), "{}", answer))
+        self.assertEqual(result["report"]["package"]["version"], "1.0.0")
+        self.assertEqual(result["report"]["target"], "npm:demo-kit@1.0.0")
+        self.assertEqual([(s["rule"], s["path"]) for s in result["context"]], [("LS701", "setup.js")])
+        self.assertIn("## Package", result["markdown"])
+
+    def test_bad_names_and_answers_are_explained(self):
+        self.assertIn("error", json.loads(bridge.package_address("npm:../x")))
+        self.assertIn("error", json.loads(bridge.package_plan("npm:demo", "not json")))
+        self.assertEqual(json.loads(bridge.package_plan("npm:demo", None)), {"downloads": []})
+        result = json.loads(bridge.package_examine("{}", "{}", answers(200, {"results": [{}]})))
+        self.assertEqual(result["report"]["findings"][0]["rule"], "LS410")
+
+
 class Surroundings(Case):
     def context(self, target=None):
         return json.loads(bridge.scan(target or self.root, False, answers(500, {})))["context"]
@@ -102,7 +128,7 @@ class Build(unittest.TestCase):
         controls = re.findall(r'<(?:button|input|form)\b[^>]*?\bid="([\w-]+)"', page)
         self.assertIn("choose-file", controls)
         # The key and the online switch are read, the submit button belongs to its form.
-        for name in set(controls) - {"explain-send"}:
+        for name in set(controls) - {"explain-send", "package-send"}:
             self.assertRegex(script, r'"%s"' % name, name)
 
     def test_every_script_the_page_imports_is_built_and_allowed(self):

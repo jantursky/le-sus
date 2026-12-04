@@ -34,6 +34,7 @@
 | LS313 | high, low for a plain shell name | npmrc setting that makes npm run a program or load a module |
 | LS314 | medium | Script stored inside a git directory |
 | LS315 | high or medium | Git takes configuration or hooks from elsewhere: `commondir`, `include`, symlinked hooks, modules or worktrees |
+| LS316 | high or medium | Python `.pth` file line that runs at every start |
 | LS401 | medium | npm dependency from git, URL or path |
 | LS402 | medium | Lockfile URL outside the public registry |
 | LS403 | medium | `overrides` or `resolutions` pointing at another package or origin |
@@ -47,6 +48,16 @@
 | LS413 | high | Online: OSV reports the locked version as malicious |
 | LS414 | low | Online: OSV lists vulnerabilities for the locked version |
 | LS415 | high | Online: locked version of a declared dependency is not on the public registry |
+| LS420 | high | Package: archive does not match the registry checksum |
+| LS421 | low | Package: version published less than 3 days ago |
+| LS423 | medium, low with provenance | Package: published by an account that published none of the earlier versions |
+| LS424 | medium | Package: install script added or changed since the release before |
+| LS425 | low | Package: dependencies added since the release before |
+| LS426 | medium | Package: build provenance missing although the release before had it |
+| LS427 | medium if yanked, low if deprecated | Package: version withdrawn or deprecated |
+| LS428 | low | Package: no source repository or home page |
+| LS429 | low | Package: first release after more than a year |
+| LS430 | high | Package: archive declares install scripts or dependencies the registry does not show |
 | LS501 | info | Agent instruction file |
 | LS502 | high | Instruction file that overrides or hides things from the user |
 | LS503 | high | Agent hooks |
@@ -68,6 +79,8 @@ A scan that runs longer than two minutes stops and is incomplete. The MCP report
 
 LS701 to LS704 are patterns within one file, not program analysis: values passed between files, renamed functions and built-up strings get past them. Files that agent instructions point at are read in folder targets only.
 
-Files over 2 MiB, nested archives, binaries, git history and dependency folders are not analyzed, except files that an automatic trigger names. Anything unread other than images, fonts and git history prevents a "no known indicators" verdict. A scan stops at 20,000 files or 200 MiB. Online checks cover npm only: up to 300 registry lookups and 5,000 locked versions in OSV. Names that look private are never sent and leave the result incomplete: scopes with their own registry, locked entries without a public address (package-lock) or with a non-public one, and names shared with a local package unless a lockfile proves them public.
+Files over 2 MiB, nested archives, binaries, git history and dependency folders are not analyzed, except files that an automatic trigger names. Anything unread other than images, fonts and git history prevents a "no known indicators" verdict. A scan stops at 20,000 files or 200 MiB. Package targets (`npm:`, `pypi:`) read the published archives, up to 60 MiB each; for PyPI up to 4 builds and 80 MiB per release, sources and portable wheels first. Any build left unread makes the result incomplete. The comparison counts text files. Signals about publishers and install scripts come from npm only. Dependencies are looked up, not read.
+
+`--online` checks for a project cover npm only: up to 300 registry lookups and 5,000 locked versions in OSV. Names that look private are never sent and leave the result incomplete: scopes with their own registry, locked entries without a public address (package-lock) or with a non-public one, and names shared with a local package unless a lockfile proves them public.
 
 Evidence is redacted for common token shapes, credentials in addresses, labelled secrets and MCP environment values. A secret in an unusual shape can still appear.

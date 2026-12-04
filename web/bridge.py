@@ -4,11 +4,14 @@ import os
 import re
 import urllib.parse
 
-from lesus import follow, osv, registry, report
+from lesus import follow, osv, package, registry, report
 from lesus.analyzers import agents
 from lesus.cli import investigate
 from lesus.model import MASK, Coverage, printable
 from lesus.walker import read_inside, walk
+
+# The package being checked, between planning the downloads and reading them.
+_planned = None
 
 # Surroundings offered for a second opinion: how many findings, and lines on each side.
 MOST_SNIPPETS = 12
@@ -61,11 +64,8 @@ def referenced(target):
     return json.dumps(wanted[:2000])
 
 
-def surroundings(target, findings):
-    """Masked lines around the most serious findings, for a second opinion the visitor may ask for.
-
-    Nothing is taken from a file with a secret finding, from a file that is a secret, or around private keys.
-    """
+def _wanted(findings):
+    """The places worth showing: serious findings with a line, outside files that hold secrets."""
     secret = {f.path for f in findings if f.rule.startswith("LS2")}
     wanted = {}
     for item in report.ordered(findings):
@@ -73,17 +73,10 @@ def surroundings(target, findings):
             break
         if item.severity in ("high", "medium") and item.line and item.path not in secret and not SECRET_FILE.search(item.path):
             wanted.setdefault((item.path, item.line), item)
-    if not wanted:
-        return []
-    paths = {path for path, _ in wanted}
-    texts = {}
-    for source in walk(target, Coverage(), []):
-        if source.path in paths:
-            texts.setdefault(source.path, source.text)
-    if os.path.isdir(target):
-        for path in paths - set(texts):
-            for source in read_inside(target, path, Coverage(), []):
-                texts[path] = source.text
+    return wanted
+
+
+def _snippets(wanted, texts):
     snippets = []
     for (path, line), item in wanted.items():
         text = texts.get(path)
@@ -97,6 +90,26 @@ def surroundings(target, findings):
     return snippets
 
 
+def surroundings(target, findings):
+    """Masked lines around the most serious findings, for a second opinion the visitor may ask for.
+
+    Nothing is taken from a file with a secret finding, from a file that is a secret, or around private keys.
+    """
+    wanted = _wanted(findings)
+    if not wanted:
+        return []
+    paths = {path for path, _ in wanted}
+    texts = {}
+    for source in walk(target, Coverage(), []):
+        if source.path in paths:
+            texts.setdefault(source.path, source.text)
+    if os.path.isdir(target):
+        for path in paths - set(texts):
+            for source in read_inside(target, path, Coverage(), []):
+                texts[path] = source.text
+    return _snippets(wanted, texts)
+
+
 def scan(target, online, http):
     """The report for `target` as a JSON string holding both formats."""
     get, send = _requests(http)
@@ -106,4 +119,45 @@ def scan(target, online, http):
         "report": json.loads(report.to_json(shown, findings, coverage)),
         "markdown": report.to_markdown(shown, findings, coverage),
         "context": surroundings(target, findings),
+    })
+
+
+def package_address(target):
+    """Where the registry describes the package, or why the name cannot be checked."""
+    try:
+        return json.dumps({"url": package.metadata_url(package.parse(target))})
+    except package.BadSpec as error:
+        return json.dumps({"error": str(error)})
+
+
+def package_plan(target, metadata):
+    """`metadata` is the registry's answer as text, or None when it does not know the name."""
+    global _planned
+    try:
+        data = None if metadata is None else json.loads(str(metadata))
+        if data is not None and not isinstance(data, dict):
+            raise ValueError("unexpected answer")
+        _planned = package.plan(package.parse(target), data)
+    except (ValueError, RecursionError) as error:
+        return json.dumps({"error": str(error) if isinstance(error, package.BadSpec) else "The registry answer could not be read."})
+    return json.dumps({"downloads": _planned.downloads()})
+
+
+def package_examine(saved, failures, http):
+    """`saved` is a JSON object of download address to file path; `failures` of address to reason."""
+    global _planned
+    planned, _planned = _planned, None
+    files = {}
+    for url, path in json.loads(saved).items():
+        with open(path, "rb") as handle:
+            files[url] = handle.read()
+    get, send = _requests(http)
+    findings, coverage, summary = package.examine(planned, files, json.loads(failures), get, send)
+    shown = str(planned.spec)
+    wanted = _wanted(findings)
+    texts = package.texts(planned.release, files, {path for path, _ in wanted}) if wanted else {}
+    return json.dumps({
+        "report": json.loads(report.to_json(shown, findings, coverage, summary)),
+        "markdown": report.to_markdown(shown, findings, coverage, summary),
+        "context": _snippets(wanted, texts),
     })

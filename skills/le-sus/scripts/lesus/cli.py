@@ -4,7 +4,7 @@ import sys
 import time
 from typing import Dict, List, Optional
 
-from . import __version__, follow, osv, registry, report
+from . import __version__, follow, osv, package, registry, report
 from .analyzers import agents, analyze
 from .model import EXIT_CODES, Coverage, Finding, Source, printable, verdict
 from .private import Plan
@@ -124,19 +124,34 @@ def _read_mentioned(target, mentioned, analyzed, findings, coverage) -> None:
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="le-sus", description="Investigate a repo, folder, file or archive without running it.")
-    parser.add_argument("target")
+    parser.add_argument("target", help="a folder, file or archive, or a published package as npm:name[@version] or pypi:name[==version]")
+    parser.add_argument("--against", default="", help="for a package: the earlier version to compare with (default: the release before)")
     parser.add_argument("--online", action="store_true", help="check npm packages against the public registry and OSV (sends names and locked versions)")
     parser.add_argument("--format", choices=("markdown", "json"), default="markdown")
     parser.add_argument("--output", help="write the report to this new file instead of stdout")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
-    if not os.path.exists(args.target):
+    named = package.is_package(args.target)
+    if not named and not os.path.exists(args.target):
         print("le-sus: target not found", file=sys.stderr)
         return 64
+    if args.against and not named:
+        print("le-sus: --against is only for npm: and pypi: targets", file=sys.stderr)
+        return 64
     try:
-        findings, coverage = investigate(args.target, args.online)
+        summary = None
+        if named:
+            # Naming a package is asking for it: this contacts the registry and OSV.
+            findings, coverage, summary = package.investigate(args.target, args.against)
+            shown = args.target
+        else:
+            findings, coverage = investigate(args.target, args.online)
+            shown = os.path.abspath(args.target)
         render = report.to_json if args.format == "json" else report.to_markdown
-        text = render(os.path.abspath(args.target), findings, coverage)
+        text = render(shown, findings, coverage, summary)
+    except package.BadSpec as error:
+        print("le-sus: %s" % error, file=sys.stderr)
+        return 64
     except Exception as error:  # a crash must never look like a verdict
         print("le-sus: investigation failed, result is INCOMPLETE (%s)" % type(error).__name__, file=sys.stderr)
         return EXIT_CODES["INCOMPLETE"]

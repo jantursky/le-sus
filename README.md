@@ -81,6 +81,17 @@ python3 -I skills/le-sus/scripts/le_sus.py path/to/target
 python3 -I skills/le-sus/scripts/le_sus.py project.zip --online --format json
 ```
 
+### Check a package before installing it
+
+```sh
+python3 -I skills/le-sus/scripts/le_sus.py npm:left-pad@1.3.0
+python3 -I skills/le-sus/scripts/le_sus.py pypi:requests
+```
+
+Without a version the latest one is checked. The archives are downloaded from the registry, verified against its checksum and read without installing, building or extracting; for PyPI that is up to four builds, sources and portable wheels first, and a release with more is reported as incomplete. The release is compared with the one before it (`--against <version>` picks another), and findings that were not there are marked. Naming a package contacts the registry and OSV with its name; npm dependencies are looked up too. A quiet result covers the published text files, not what the dependencies contain.
+
+### Online checks for a project
+
 `--online` sends the names of declared npm packages to the public registry, and names with locked versions to [OSV](https://osv.dev/).
 
 | Exit code | Verdict |

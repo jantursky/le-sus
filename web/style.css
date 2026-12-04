@@ -59,7 +59,7 @@ h1 { text-shadow: 0 0 24px var(--navy); }
 .proof { align-self: start; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 16px; font: 500 12px/16px var(--mono); text-transform: uppercase; color: var(--sky); }
 .proof li::before { content: "+"; padding-right: 8px; color: var(--orange); }
 
-.drop { position: relative; display: grid; justify-items: center; gap: 12px; padding: 32px 24px 24px; background: #ffffff; color: #000000; border-radius: 4px; outline: 8px solid #384ce3; box-shadow: 0 0 0 9px var(--sky); --steel: #8b93a5; transition: transform 700ms var(--ease), background-color 700ms var(--ease), outline-width 700ms var(--ease); }
+.drop { position: relative; display: grid; justify-items: center; gap: 12px; padding: 16px 24px 20px; background: #ffffff; color: #000000; border-radius: 4px; outline: 8px solid #384ce3; box-shadow: 0 0 0 9px var(--sky); --steel: #8b93a5; transition: transform 700ms var(--ease), background-color 700ms var(--ease), outline-width 700ms var(--ease); }
 .drop:hover .sheet.left { transform: translate(-8px, 2px) rotate(-8deg); }
 .drop:hover .sheet.right { transform: translate(8px, 2px) rotate(8deg); }
 .drop:hover .monocle { transform: translate(-6px, -6px); }
@@ -78,6 +78,24 @@ h1 { text-shadow: 0 0 24px var(--navy); }
 .drop-title { font: 600 36px/40px var(--serif); text-wrap: balance; }
 .drop-hint { font-size: 14px; line-height: 20px; color: #262626; }
 .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.tabs { display: flex; gap: 4px; padding: 4px; border-radius: 9999px; background: var(--mint); border: 1px solid #8b93a5; position: relative; }
+.tabs button { padding: 8px 16px; border: 0; border-radius: 9999px; font: 500 12px/16px var(--mono); color: #262626; }
+.tabs button[aria-selected="true"] { background: var(--navy); color: #ffffff; }
+/* Both panes share one cell, so switching never moves the card. */
+.panes { display: grid; width: 100%; }
+.pane { grid-area: 1 / 1; display: grid; align-content: center; justify-items: center; gap: 16px; min-width: 0; transition: opacity 500ms var(--ease), transform 500ms var(--ease), visibility 500ms; }
+.pane.off { opacity: 0; transform: translateY(8px); visibility: hidden; }
+.pane-note { max-width: 440px; font-size: 12px; line-height: 20px; color: #262626; text-wrap: balance; }
+.by-name { display: grid; width: 100%; max-width: 520px; position: relative; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.intake svg { width: 76px; height: 56px; }
+.by-name div { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.by-name input { flex: 1 1 200px; min-width: 0; font: 400 14px/20px var(--mono); padding: 12px; border-radius: 4px; border: 1px solid #8b93a5; background: #ffffff; color: #000000; }
+.package-card { display: grid; gap: 8px; padding: 24px; margin-bottom: 16px; border: 1px solid var(--steel); border-radius: 4px; overflow-wrap: anywhere; animation: rise 800ms var(--ease) backwards; }
+.changes { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.change { border: 1px solid var(--steel); border-radius: 4px; padding: 8px 12px; min-width: 0; }
+.change summary { font: 500 12px/16px var(--mono); text-transform: uppercase; cursor: pointer; }
+.change ul { max-height: 240px; overflow: auto; padding-top: 8px; font: 400 12px/20px var(--mono); }
 .option { display: flex; gap: 16px; align-items: flex-start; text-align: left; font-size: 12px; line-height: 16px; color: #262626; max-width: 520px; margin-top: 4px; padding: 12px 16px; position: relative; cursor: pointer; background: var(--mint); border: 1px solid #8b93a5; border-radius: 8px; transition: background-color 500ms var(--ease), border-color 500ms var(--ease), transform 500ms var(--ease); }
 .option:hover { border-color: #000000; }
 .option:active { transform: translateY(1px); }
@@ -299,7 +317,8 @@ footer button { background: #ffffff; border-color: #ffffff; color: #000000; }
 footer .links { justify-content: center; padding-top: 24px; }
 
 @media (max-height: 760px) and (min-width: 601px) {
-  .intake { display: none; }
+  .intake, .drop-hint { display: none; }
+  .drop-title { font-size: 30px; line-height: 36px; }
   .hero { gap: 40px; padding-bottom: 40px; }
   h1 { font-size: 48px; }
 }

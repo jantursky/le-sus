@@ -3,6 +3,8 @@ const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.mjs";
 const WORK = "/work";
 const MAX_FILE = 2 * 1024 * 1024;
 const MAX_TOTAL = 150 * 1024 * 1024;
+const MAX_METADATA = 150 * 1024 * 1024;
+const MAX_ARTIFACT = 60 * 1024 * 1024;
 const SKIPPED = new Set(["node_modules", ".venv", "venv", "__pycache__", ".next", ".codegraph"]);
 const ARCHIVE = /\.(zip|tar|tar\.gz|tgz|tar\.bz2|tar\.xz)$/i;
 
@@ -79,6 +81,53 @@ async function store(FS, files, used) {
   return held;
 }
 
+// Registries only; the page's content security policy allows no other place.
+async function grab(url, limit) {
+  const response = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer" });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`the registry answered ${response.status}`);
+  const parts = [];
+  let size = 0;
+  for (const reader = response.body.getReader(); ; ) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > limit) {
+      await reader.cancel();
+      throw new Error(`download larger than ${limit / 1024 / 1024} MiB`);
+    }
+    parts.push(value);
+  }
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
+
+// Resolves with the bridge's answer as text, or with {error} for something the visitor can fix.
+async function checkPackage(pyodide, bridge, target) {
+  const address = JSON.parse(bridge.package_address(target));
+  if (address.error) return address;
+  let metadata;
+  try {
+    metadata = await grab(address.url, MAX_METADATA);
+  } catch (error) {
+    return { error: `The registry could not be read: ${error.message}.` };
+  }
+  const planned = JSON.parse(bridge.package_plan(target, metadata ? new TextDecoder().decode(metadata) : undefined));
+  if (planned.error) return planned;
+  const saved = {};
+  const failures = {};
+  for (const [index, url] of planned.downloads.entries()) {
+    try {
+      const body = await grab(url, MAX_ARTIFACT);
+      if (!body) throw new Error("no longer available");
+      saved[url] = `${WORK}/download-${index}`;
+      pyodide.FS.writeFile(saved[url], body);
+    } catch (error) {
+      failures[url] = error.message;
+    }
+  }
+  return JSON.parse(bridge.package_examine(JSON.stringify(saved), JSON.stringify(failures), http));
+}
+
 self.onmessage = async ({ data }) => {
   try {
     engine ??= load();
@@ -86,9 +135,16 @@ self.onmessage = async ({ data }) => {
     self.postMessage({ type: "scanning" });
     pyodide.FS.mkdirTree(WORK);
     clear(pyodide.FS, WORK);
+    const bridge = pyodide.pyimport("bridge");
+    if (data.package) {
+      const answer = await checkPackage(pyodide, bridge, data.package);
+      bridge.destroy();
+      clear(pyodide.FS, WORK);
+      self.postMessage(answer.error ? { type: "failed", message: answer.error } : { type: "done", ...answer });
+      return;
+    }
     const used = { bytes: 0 };
     const held = await store(pyodide.FS, data.files, used);
-    const bridge = pyodide.pyimport("bridge");
     // Triggers may start files inside dependency folders; load exactly those.
     for (const path of JSON.parse(bridge.referenced(`${WORK}/${data.target}`))) {
       const full = `${data.target}/${path}`;

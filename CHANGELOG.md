@@ -4,6 +4,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ## [Unreleased]
 
+### Added
+
+- Check a published npm or PyPI package by name, before installing it: command line (`npm:name@version`, `pypi:name==version`, `--against`), MCP and browser demo. Archives are verified against the registry checksum, read without installing, and compared with the release before; findings that are new are marked.
+- Registry signals for a package: malware advisories even after removal, a changed publisher, added or changed install scripts, new dependencies, lost build provenance, an archive that declares more than the registry shows, withdrawn or deprecated versions.
+- Python `.pth` startup files are reported, and `.whl` and `.egg` files are read as archives.
+
+### Changed
+
+- Browser demo: the intake has two tabs, one for files and one for a package by name, with more room between the controls.
+
+### Fixed
+
+- Copying an object with `pickle.loads(pickle.dumps(...))` was reported as fetched content reaching execution.
+
 ## [1.2.0] - 2026-12-04
 
 ### Added

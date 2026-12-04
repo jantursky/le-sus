@@ -5,7 +5,7 @@ import urllib.request
 from typing import Callable, Dict, Iterator, List, Tuple
 
 from .model import Coverage, Finding, printable
-from .registry import NAME, _context
+from .registry import NAME, open_url
 
 URL = "https://api.osv.dev/v1/querybatch"
 BATCH = 500
@@ -18,14 +18,23 @@ def post(payload: dict) -> dict:
     request = urllib.request.Request(
         URL, data=json.dumps(payload).encode(), headers={"User-Agent": "le-sus", "Content-Type": "application/json"}
     )
-    with urllib.request.urlopen(request, timeout=30, context=_context()) as response:
+    with open_url(request, ("api.osv.dev",), 30) as response:
         body = response.read(MAX_BODY + 1)
     if len(body) > MAX_BODY:
         raise ValueError("OSV answer too large")
     return json.loads(body)
 
 
-def check(locked: Dict[Tuple[str, str], str], coverage: Coverage, send: Callable[[dict], dict] = post) -> Iterator[Finding]:
+def reported_malicious(name: str, ecosystem: str, send: Callable[[dict], dict] = post) -> List[str]:
+    """Malware advisories for a name at any version, which outlive the package's removal."""
+    results = send({"queries": [{"package": {"name": name, "ecosystem": ecosystem}}]})["results"]
+    found = (results[0] or {}).get("vulns") or []
+    return sorted(str(v.get("id")) for v in found if str(v.get("id")).startswith("MAL-"))
+
+
+def check(
+    locked: Dict[Tuple[str, str], str], coverage: Coverage, send: Callable[[dict], dict] = post, ecosystem: str = "npm"
+) -> Iterator[Finding]:
     """`locked` maps (name, version) to the lockfile that pins it."""
     pairs: List[Tuple[str, str]] = sorted(p for p in locked if NAME.match(p[0]))
     if not pairs:
@@ -36,7 +45,7 @@ def check(locked: Dict[Tuple[str, str], str], coverage: Coverage, send: Callable
     checked = advisories = 0
     for start in range(0, len(pairs), BATCH):
         batch = pairs[start : start + BATCH]
-        queries = [{"package": {"name": n, "ecosystem": "npm"}, "version": v} for n, v in batch]
+        queries = [{"package": {"name": n, "ecosystem": ecosystem}, "version": v} for n, v in batch]
         try:
             results = send({"queries": queries})["results"]
             if len(results) != len(batch):

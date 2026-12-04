@@ -20,7 +20,7 @@ const CHECKS = [
   ["Disguised or risky code", "1", "Code that a reader is likely to miss, or that builds and runs commands."],
   ["Starts by itself", "36", "Can run without you asking, for example on install or when the folder is opened."],
   ["Loaders and data theft", "7", "Moves code or data in a way that can hand control or secrets to someone else."],
-  ["Dependencies", "4", "Changes where packages come from or which ones you get."],
+  ["Dependencies", "4", "Where packages come from, which ones you get and what the registry says about them."],
   ["Secrets", "2", "A credential or registry setting. It may be leaked or planted. Do not try it."],
   ["Agent instructions", "5", "Text that coding agents may read as instructions. Treat it as data."],
 ];
@@ -54,6 +54,7 @@ let names = [];
 const sky = backdrop($("field"));
 const glow = backdrop(document.querySelector(".console"));
 const chosen = { family: null, path: null };
+const FRESH = "new";
 backdrop($("story"));
 smoothDetails();
 copyButtons();
@@ -155,6 +156,25 @@ function element(tag, className, text) {
   return node;
 }
 
+// What was checked and how it differs from the release before, for a package looked up by name.
+function describe(about) {
+  $("package-card").hidden = !about;
+  if (!about) return;
+  $("package-name").textContent = about.version ? `${about.name} ${about.version}` : about.name;
+  const where = about.ecosystem === "npm" ? "npm" : "PyPI";
+  const compared = about.compared_with ? `Compared with ${about.compared_with}, text files only.` : "Not compared with an earlier version.";
+  $("package-meta").textContent = about.version ? `${where}, published ${about.published || "on an unknown date"}. ${compared}` : `${where}. No version was read.`;
+  const kinds = [["Added", about.files_added], ["Changed", about.files_changed], ["Removed", about.files_removed]];
+  $("package-changes").replaceChildren(...(about.compared_with ? kinds : []).map(([word, paths]) => {
+    const box = element("details", "change");
+    const summary = element("summary", "", `${word} ${paths.length}`);
+    const list = element("ul");
+    list.append(...paths.slice(0, 200).map((path) => element("li", "", path)));
+    box.append(summary, list);
+    return box;
+  }));
+}
+
 function finish({ report, markdown: text, context }) {
   busy = false;
   markdown = text;
@@ -167,6 +187,7 @@ function finish({ report, markdown: text, context }) {
   const online = report.coverage.online;
   $("verdict-meta").textContent = `${report.coverage.analyzed} text files read + online lookups ${online}`;
 
+  describe(report.package);
   show(report.findings);
 
   offer(report, context ?? []);
@@ -224,10 +245,11 @@ function card(finding, mark, order) {
   item.dataset.path = finding.path;
   item.dataset.rule = finding.rule;
   item.dataset.line = finding.line;
+  if (finding.new) item.dataset.fresh = "yes";
   item.style.animationDelay = `${Math.min(order, 12) * 90}ms`;
   const body = element("div", "body");
   body.append(
-    element("p", "kind", `${finding.severity} + ${name} + ${finding.rule}`),
+    element("p", "kind", `${finding.severity} + ${name} + ${finding.rule}${finding.new ? " + new in this version" : ""}`),
     element("p", "finding-title", finding.title),
     element("p", "where", finding.path + (finding.line ? `, line ${finding.line}` : "")),
     element("p", "meaning", meaning),
@@ -276,7 +298,8 @@ function narrow() {
   for (const group of $("findings").querySelectorAll(".group")) {
     let left = 0;
     for (const item of group.querySelectorAll(".finding")) {
-      item.hidden = (chosen.family !== null && item.dataset.family !== String(chosen.family)) || (chosen.path !== null && item.dataset.path !== chosen.path);
+      const other = chosen.family === FRESH ? !item.dataset.fresh : chosen.family !== null && item.dataset.family !== String(chosen.family);
+      item.hidden = other || (chosen.path !== null && item.dataset.path !== chosen.path);
       if (!item.hidden) left += 1;
     }
     group.hidden = !left;
@@ -297,7 +320,7 @@ function choice(className, text, onClick) {
 }
 
 function filters(findings) {
-  const options = [["Everything", null, findings.length], ...CHECKS.map(([name], index) => [name, index, tally(findings, (f) => family(f.rule) === index)])];
+  const options = [["Everything", null, findings.length], ["New in this version", FRESH, tally(findings, (f) => f.new)], ...CHECKS.map(([name], index) => [name, index, tally(findings, (f) => family(f.rule) === index)])];
   $("filters").replaceChildren(...options.filter(([, , count]) => count).map(([name, index, count]) => {
     const button = choice("", `${name} ${count}`, () => Object.assign(chosen, { family: index, path: null }));
     button.dataset.family = String(index);
@@ -431,6 +454,50 @@ $("explain-stop").addEventListener("click", () => {
   tell("Stopped. Anthropic may still bill what was already generated.");
 });
 
+// Both kinds of scan share the stage; `message` is what the worker needs.
+function launch(message, listed, waiting) {
+  busy = true;
+  run += 1;
+  forget();
+  results.hidden = true;
+  say("");
+  names = listed;
+  started = performance.now();
+  $("stage-title").textContent = waiting;
+  perform();
+  if (!worker) start();
+  worker.postMessage(message);
+}
+
+// Files or a package by name. Dropping works whichever is showing.
+const TABS = ["tab-files", "tab-package"];
+function pickTab(chosenTab) {
+  for (const id of TABS) {
+    const tab = $(id);
+    const mine = id === chosenTab;
+    tab.setAttribute("aria-selected", String(mine));
+    tab.tabIndex = mine ? 0 : -1;
+    $(tab.getAttribute("aria-controls")).classList.toggle("off", !mine);
+  }
+}
+for (const id of TABS) {
+  $(id).addEventListener("click", () => pickTab(id));
+  $(id).addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const other = TABS.find((name) => name !== id);
+    pickTab(other);
+    $(other).focus();
+  });
+}
+
+$("package-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const target = $("package").value.trim();
+  if (busy || !target) return;
+  label = /^(npm|pypi):/.test(target) ? target : `npm:${target}`;
+  launch({ package: label }, [label], "Loading the scanner and downloading the package");
+});
+
 // files: [{path, file}]. A lone file is scanned as a file, a folder as a folder.
 function scan(files) {
   if (busy) return;
@@ -451,17 +518,8 @@ function scan(files) {
     target = "selection";
     label = `${files.length} files`;
   }
-  busy = true;
-  run += 1;
-  forget();
-  results.hidden = true;
-  say("");
-  names = files.slice(0, 200).map(({ path }) => path.replace(/^selection\//, ""));
-  started = performance.now();
-  $("stage-title").textContent = "Loading the scanner, about 6 MB the first time";
-  perform();
-  if (!worker) start();
-  worker.postMessage({ files, target, online: $("online").checked });
+  const listed = files.slice(0, 200).map(({ path }) => path.replace(/^selection\//, ""));
+  launch({ files, target, online: $("online").checked }, listed, "Loading the scanner, about 6 MB the first time");
 }
 
 const picked = (input) => [...input.files].map((file) => ({ path: file.webkitRelativePath || file.name, file }));
@@ -537,6 +595,7 @@ $("again").addEventListener("click", () => {
   results.hidden = true;
   document.body.classList.remove("reported");
   scrollTo({ top: 0 });
+  pickTab("tab-files");
   $("choose-file").focus({ preventScroll: true });
 });
 $("top-choose").addEventListener("click", () => $("file").click());

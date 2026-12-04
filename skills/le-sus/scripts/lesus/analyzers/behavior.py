@@ -21,6 +21,8 @@ JS_SINK = re.compile(
     r"|\bvm\s*\.\s*runIn\w*Context\s*\(|\bchild_process\s*\.\s*exec(?:Sync)?\s*\("
     r"|\b(?:globalThis|window|global)\s*\.\s*(?:eval|Function)\s*\(|\(\s*0\s*,\s*eval\s*\)\s*\("
 )
+# Loading what was just serialized in the same expression copies an object; nothing new comes in.
+ROUND_TRIP = re.compile(r"\s*(?:pickle|marshal)\s*\.\s*dumps\s*\(")
 # `exec` taken out of child_process is a sink under its bare name.
 JS_EXEC_IMPORT = re.compile(r"\{[^{}\n]{0,200}\bexec\b[^{}\n]{0,200}\}\s*(?:=\s*require\s*\(|from\s+)\s*[\"'](?:node:)?child_process[\"']")
 JS_SINK_WITH_EXEC = re.compile(JS_SINK.pattern + r"|(?<![\w$.])exec\s*\(")
@@ -74,6 +76,8 @@ def loader(text: str, fetch: Pattern, sink: Pattern) -> Optional[Tuple[int, str]
                         live.add(name)
         for call in list(sink.finditer(statement))[:20]:
             argument = statement[call.end() : call.end() + SINK_WINDOW]
+            if call.group(0).endswith("(") and ".loads" in call.group(0).replace(" ", "") and ROUND_TRIP.match(argument):
+                continue
             if fetch.search(argument) or live.intersection(_names(argument)):
                 return offset + call.start(), statement
         for target, value in APPEND.findall(statement):

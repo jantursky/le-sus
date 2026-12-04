@@ -1,6 +1,6 @@
 ---
 name: le-sus
-description: Investigate an untrusted repository, folder, file or zip/tar archive for malware and hidden behavior without running or installing anything, then report evidence and coverage. Use when asked whether code, a take-home task, a download, a dependency or an agent instruction file is suspicious, malicious or safe to run.
+description: Investigate an untrusted repository, folder, file, zip/tar archive or published npm or PyPI package for malware and hidden behavior without running or installing anything, then report evidence and coverage. Use when asked whether code, a take-home task, a download, a dependency or an agent instruction file is suspicious, malicious or safe to run.
 license: MIT
 compatibility: Needs Python 3.9 or newer, standard library only. Network access is optional.
 metadata:
@@ -36,6 +36,8 @@ python3 -I <skill>/scripts/le_sus.py <target>
 ```
 
 Add `--online` to check npm packages. It sends package names to `registry.npmjs.org`, and names with locked versions to `api.osv.dev`, so ask first if the project is private. It reads no local credentials. `--format json` gives machine-readable output, `--output <file>` writes a new file.
+
+To judge a published package before it is installed, pass `npm:name[@version]` or `pypi:name[==version]` as the target. It downloads the archives from the registry without installing them, compares with the release before (`--against <version>`), and contacts the registry and OSV with the name, so ask first if the name could be private. Never fetch the package with a package manager instead. Through the MCP tool a package target needs `online` set to true.
 
 Exit codes: `0` no known indicators, `1` needs review, `2` high-risk indicators, `3` incomplete, `64` usage error.
 
