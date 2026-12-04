@@ -13,7 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # Pinned: newer Ubuntu images no longer offer Python 3.9.
+        os: [ubuntu-24.04, macos-latest, windows-latest]
         python: ["3.9", "3.14"]
     runs-on: ${{ matrix.os }}
     steps:
