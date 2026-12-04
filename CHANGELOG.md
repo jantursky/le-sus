@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ### Fixed
 
+- Browser demo: verification now also receives the other findings (without surrounding lines), whether online lookups ran, and for a package loaded by a build config its declaring line and lockfile status. With only one place to read, the answer is "cannot tell" instead of "not connected".
 - Copying an object with `pickle.loads(pickle.dumps(...))` was reported as fetched content reaching execution.
 
 ## [1.2.0] - 2026-12-04

@@ -136,6 +136,27 @@ class Surroundings(Case):
         self.assertTrue(all(len(s["lines"]) == 2 * bridge.AROUND + 1 for s in context))
 
 
+    def test_says_where_a_loaded_package_comes_from(self):
+        self.write("app/tailwind.config.js", "module.exports = {};\ntry { require('@acme/theme-helper/register') } catch (e) {}\n")
+        self.write("app/package.json", '{\n  "devDependencies": {\n    "@acme/theme-helper": "^1.0.0"\n  }\n}\n')
+        self.write("app/.npmrc", "//registry.npmjs.org/:_authToken=npm_" + "a1B2" * 9 + "\n")
+        snippet = next(s for s in self.context() if s["rule"] == "LS306")
+        self.assertEqual(snippet["dependency"], {
+            "name": "@acme/theme-helper",
+            "declared": {"path": "app/package.json", "line": 3, "text": '3: "@acme/theme-helper": "^1.0.0"'},
+            "lockfile": "none read",
+        })
+        self.write("app/package-lock.json", '{"packages": {"node_modules/other": {"version": "1.0.0"}}}')
+        snippet = next(s for s in self.context() if s["rule"] == "LS306")
+        self.assertEqual(snippet["dependency"]["lockfile"], "does not list it")
+
+    def test_keeps_a_declaring_file_with_secrets_home(self):
+        self.write("tailwind.config.js", "try { require('theme-helper') } catch (e) {}\n")
+        self.write("package.json", '{"dependencies": {"theme-helper": "1.0.0"}, "k": "npm_' + "a1B2" * 9 + '"}')
+        snippet = next(s for s in self.context() if s["rule"] == "LS306")
+        self.assertEqual(snippet["dependency"]["declared"], {"path": "package.json"})
+
+
 class Connected(Case):
     LOADER = "const u = 'https://x.example/s';\nfetch(u).then(r => r.text()).then(t => eval(t));\n"
 

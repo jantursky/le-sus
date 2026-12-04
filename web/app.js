@@ -489,7 +489,7 @@ $("explain-form").addEventListener("submit", async (event) => {
 
 const CHAIN = {
   attack_chain_likely: "Claude traced a likely attack",
-  pieces_not_connected: "Claude found no connection in what it was shown",
+  pieces_not_connected: "Claude could not trace a chain in the lines it saw",
   cannot_tell: "Claude cannot tell how the pieces connect",
 };
 
@@ -550,7 +550,7 @@ $("verify-send").addEventListener("click", async () => {
     for (const verdict of result.verdicts) remark(snippets[verdict.id], verdict);
     connect(result.chain);
     const shown = related ? `, with ${plural(related.files.length, "connected file")}` : ", without connected files";
-    opinions.verification = appendix("Verification by Claude", `${result.note} Sent: lines around ${plural(snippets.length, "finding")}${shown}.`, written(result, snippets));
+    opinions.verification = appendix("Verification by Claude", `${result.note} Sent: lines around ${plural(snippets.length, "finding")}${shown}, and the other findings as listed.`, written(result, snippets));
     kept();
     $("explain-answer").textContent = result.summary;
     $("explain-answer").hidden = !result.summary;

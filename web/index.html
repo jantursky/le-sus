@@ -175,7 +175,7 @@
             <button id="explain-stop" type="button" hidden>Stop</button>
             <div id="verify" class="verify">
               <h4>Verify findings against the code</h4>
-              <label class="agree"><input id="share" class="switch" type="checkbox"><span>Also send up to 10 lines around each serious finding. That is your code. Files with secrets are left out.</span></label>
+              <label class="agree"><input id="share" class="switch" type="checkbox"><span>Also send up to 10 lines around each serious finding, and where a package loaded there is declared. That is your code. No lines are taken from files with secrets; their findings are listed with masked quotes.</span></label>
               <div id="connected" class="connected" hidden>
                 <label class="agree"><input id="share-links" class="switch" type="checkbox"><span id="connected-label"></span></label>
                 <ul id="connected-files"></ul>
@@ -230,7 +230,7 @@
         <div><dt>Check a package by name</dt><dd>The package name, version and its dependency names</dd><dd class="to">registry.npmjs.org or pypi.org, api.osv.dev</dd></div>
         <div><dt>Check a GitHub link</dt><dd>The repository name, then its dependency names and versions</dd><dd class="to">github.com, registry.npmjs.org, api.osv.dev</dd></div>
         <div><dt>Ask Claude to explain</dt><dd>Findings with masked quotes, using your key</dd><dd class="to">api.anthropic.com</dd></div>
-        <div><dt>Ask Claude to verify</dt><dd>The same, plus masked lines around serious findings, and parts of connected files if you also allow that</dd><dd class="to">api.anthropic.com</dd></div>
+        <div><dt>Ask Claude to verify</dt><dd>The same, plus masked lines around serious findings, the declaration of a package loaded there, and parts of connected files if you also allow that</dd><dd class="to">api.anthropic.com</dd></div>
       </dl>
     </section>
 

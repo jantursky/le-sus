@@ -1,12 +1,13 @@
 """Connects the browser demo to the scanner. Python has no sockets there, so the page does the requests."""
 import json
 import os
+import posixpath
 import re
 import urllib.error
 import urllib.parse
 
-from lesus import cli, connections, github, osv, package, registry, report
-from lesus.analyzers import secrets
+from lesus import cli, connections, github, lockfiles, osv, package, registry, report
+from lesus.analyzers import dependencies, secrets
 from lesus.cli import investigate
 from lesus.model import KNOWN_SECRETS, LABELLED_SECRETS, MASK, Coverage, Source, printable
 from lesus.walker import DISK, read_inside, walk
@@ -32,6 +33,9 @@ SPEAKS = re.compile(r"token|secret|passw|passphrase|api[_-]?key|private[_-]?key|
 QUOTED = re.compile(r"([\"'`])(?:(?!\1)[^\\\n]|\\.){6,}\1")
 # Long unbroken runs may be a secret no pattern knows.
 LONG_RUN = re.compile(r"[A-Za-z0-9+/=_-]{40,}")
+# The package a guarded `require` loads, and the files that say where it comes from.
+REQUIRED = re.compile(r"\brequire\s*\(\s*['\"]((?:@[\w.-]+/)?[\w.-]+)(?:/[^'\"]*)?['\"]")
+MANIFESTS = ("package.json",) + dependencies.LOCKFILES
 
 
 def _requests(http):
@@ -99,14 +103,53 @@ def _holds_secrets(path, text):
     return "PRIVATE KEY" in text or bool(SECRET_FILE.search(path) or KNOWN_SECRETS.search(text) or next(secrets.analyze(Source(path, text)), None))
 
 
-def _snippets(wanted, texts):
+def _above(path):
+    """The folders holding `path`, nearest first."""
+    while path:
+        path = posixpath.dirname(path)
+        yield path
+        if path == "/":
+            return
+
+
+def _dependency(name, path, manifests):
+    """Where the project says the package comes from: its declaration and what the lockfiles list."""
+    found = {"name": name, "declared": None, "lockfile": "none read"}
+    folders = list(dict.fromkeys(_above(path)))
+    for folder in folders:
+        manifest = posixpath.join(folder, "package.json")
+        source = manifests.get(manifest)
+        if source is None or name not in dependencies.declared(source):
+            continue
+        number = source.text.count("\n", 0, max(source.text.find('"%s"' % name), 0)) + 1
+        found["declared"] = {"path": printable(manifest, 400, secrets=False)}
+        if not _holds_secrets(manifest, source.text):
+            found["declared"].update(line=number, text=_shown(source.text, number, number)[0])
+        break
+    for folder in folders:
+        locks = [manifests[p] for p in (posixpath.join(folder, n) for n in dependencies.LOCKFILES) if p in manifests]
+        if locks:
+            listed = any(entry[0] == name for lock in locks for entry in lockfiles.entries(lock))
+            found["lockfile"] = "lists it" if listed else "does not list it"
+            break
+    return found
+
+
+def _snippets(wanted, texts, manifests):
     snippets = []
     for (path, line), item in wanted.items():
         text = texts.get(path)
         if text is None or _holds_secrets(path, text):
             continue
-        snippets.append({"rule": item.rule, "path": printable(path, 400, secrets=False), "line": line,
-                         "lines": _shown(text, line - AROUND, line + AROUND)})
+        snippet = {"rule": item.rule, "path": printable(path, 400, secrets=False), "line": line,
+                   "lines": _shown(text, line - AROUND, line + AROUND)}
+        loaded = REQUIRED.search("\n".join(text.split("\n")[line - 1:line + 5])) if item.rule == "LS306" else None
+        if loaded:
+            try:
+                snippet["dependency"] = _dependency(loaded.group(1), path, manifests)
+            except (Exception, MemoryError):  # the lines are worth offering without it
+                pass
+        snippets.append(snippet)
     return snippets
 
 
@@ -175,15 +218,17 @@ def surroundings(target, findings, fs=DISK):
     if not wanted:
         return []
     paths = {path for path, _ in wanted}
-    texts = {}
+    texts, manifests = {}, {}
     for source in walk(target, Coverage(), [], fs):
         if source.path in paths:
             texts.setdefault(source.path, source.text)
+        if source.name in MANIFESTS:
+            manifests.setdefault(source.path, source)
     if fs.isdir(target):
         for path in paths - set(texts):
             for source in read_inside(target, path, Coverage(), [], fs):
                 texts[path] = source.text
-    return _snippets(wanted, texts)
+    return _snippets(wanted, texts, manifests)
 
 
 def related(target, findings, coverage, fs=DISK):
@@ -247,11 +292,16 @@ def package_examine(saved, failures, http):
     findings, coverage, summary = package.examine(planned, files, json.loads(failures), get, send)
     shown = str(planned.spec)
     wanted = _wanted(findings)
-    texts = package.texts(planned.release, files, {path for path, _ in wanted}) if wanted else {}
+    texts, manifests = {}, {}
+    for source in package.sources(planned.release, files) if wanted else ():
+        if any(source.path == path for path, _ in wanted):
+            texts.setdefault(source.path, source.text)
+        if source.name in MANIFESTS:
+            manifests.setdefault(source.path, source)
     return json.dumps({
         "report": json.loads(report.to_json(shown, findings, coverage, summary)),
         "markdown": report.to_markdown(shown, findings, coverage, summary),
-        "context": _snippets(wanted, texts),
+        "context": _snippets(wanted, texts, manifests),
         "related": _related(lambda: package.sources(planned.release, files), findings, wanted, coverage),
     })
 
