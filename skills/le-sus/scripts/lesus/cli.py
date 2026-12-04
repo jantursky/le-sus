@@ -45,15 +45,16 @@ def _mentions(source: Source, coverage: Coverage) -> List[List[str]]:
     return found
 
 
-def investigate(target: str, online: bool = False):
+def investigate(target: str, online: bool = False, get=registry.fetch, send=osv.post):
+    """`get` and `send` do the online requests; hosts without sockets supply their own."""
     coverage = Coverage()
     findings: List[Finding] = []
     plan = Plan()
     _read(target, coverage, findings, plan)
     if online:
         wanted, locked = plan.decide(coverage)
-        findings.extend(registry.check(wanted, coverage, locked=locked))
-        findings.extend(osv.check(locked, coverage))
+        findings.extend(registry.check(wanted, coverage, get, locked=locked))
+        findings.extend(osv.check(locked, coverage, send))
     # A file read in two encodings must not report the same thing twice.
     return list(dict.fromkeys(findings)), coverage
 

@@ -89,6 +89,16 @@ python3 -I skills/le-sus/scripts/le_sus.py project.zip --online --format json
 | 3 | Incomplete |
 | 64 | Usage error |
 
+## Browser demo
+
+`web/` is a static page that runs the same scanner in the browser with [Pyodide](https://pyodide.org/). Files are not uploaded.
+
+```sh
+python3 web/build.py --serve
+```
+
+`vercel.json` builds it into `web/dist` and sets a strict content security policy. The page loads Pyodide and a font from `cdn.jsdelivr.net`, and takes selections up to 150 MB.
+
 ## How it works
 
 1. `scripts/lesus/walker.py` reads text into memory. It follows no links and writes nothing.

@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ### Added
 
+- Static browser demo that runs the scanner locally with Pyodide.
 - Claude Code plugin with its own marketplace, and a local MCP server with an `investigate` tool.
 - Detection of fetched content reaching code execution, data theft and persistence.
 - More download-and-run variants.

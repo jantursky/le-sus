@@ -1,0 +1,7 @@
+/*
+!/web
+!/skills
+!/.github
+!/vercel.json
+web/dist
+**/__pycache__
