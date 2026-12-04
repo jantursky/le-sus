@@ -1,0 +1,94 @@
+"""Things that run without being asked: on install, on open, on build."""
+import re
+from typing import Iterator
+
+from ..model import Finding, Source
+from .common import finding, load_json, matches
+
+LIFECYCLE = ("preinstall", "install", "postinstall", "preprepare", "prepare", "postprepare")
+RISKY = re.compile(r"curl|wget|https?://|\bnode\s+-e\b|\bpython3?\s+-c\b|base64|powershell|\|\s*(?:ba)?sh\b", re.I)
+FOLDER_OPEN = re.compile(r"[\"']runOn[\"'][ \t]*:[ \t]*[\"']folderOpen[\"']")
+GIT_COMMANDS = re.compile(
+    r"^[ \t]*(?:\[[^\]\n]*\][ \t]*)?(?:fsmonitor|hooksPath|sshCommand|pager|askpass|editor|clean|smudge|process)[ \t]*="
+    r"(?![ \t]*(?:true|false|git-lfs)\b)[^\n]*"
+    r"|^[ \t]*(?:\[alias\][ \t]*)?[\w-]+[ \t]*=[ \t]*\"?![^\n]*",
+    re.M | re.I,
+)
+CONTAINER = re.compile(r"\"(?:initialize|onCreate|updateContent|postCreate|postStart|postAttach)Command\"[ \t]*:[^\n]*")
+BUILD_CONFIG = re.compile(r"^(?:tailwind|next|vite|postcss|webpack|babel|rollup|svelte|nuxt|astro|metro)\.config\.[cm]?[jt]s$")
+GUARDED_REQUIRE = re.compile(r"\btry\s*\{[^{}]{0,200}?\brequire\s*\(\s*['\"](?![./]|node:)[^'\"]+['\"]\s*\)")
+GIT_HOOK = re.compile(r"/\.git/(?:modules/.+/)?hooks/[^/]+$")
+GIT_CONFIG = re.compile(r"/\.git/(?:modules/.+/)?config$")
+HUSKY = re.compile(r"/\.husky/[^/_][^/.]*$")
+YARN_PATH = re.compile(r"^yarnPath[ \t]*:[^\n]*", re.M)
+PR_TARGET = re.compile(r"\bpull_request_target\b")
+DIRECT = {
+    ".envrc": "Runs when a shell enters the folder (direnv)",
+    ".pnpmfile.cjs": "Runs during pnpm installs",
+    "binding.gyp": "Triggers a native build on install",
+}
+
+
+def is_task_file(source: Source) -> bool:
+    return ("/" + source.path).lower().endswith("/.vscode/tasks.json") or source.name.endswith(".code-workspace")
+
+
+def opens_folder(value) -> bool:
+    """Search parsed JSON, so escaped spellings of the keys do not hide it."""
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            if item.get("runOn") == "folderOpen":
+                return True
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return False
+
+
+def analyze(source: Source) -> Iterator[Finding]:
+    path = "/" + source.path
+    if source.name == "package.json":
+        yield from _scripts(source)
+    if source.name in ("package.json", "devcontainer.json", ".devcontainer.json") or is_task_file(source):
+        if source.text.strip() and load_json(source.text) is None:
+            yield finding(source, "LS308", "medium", "File that can start commands could not be parsed")
+    if is_task_file(source):
+        found = list(matches(source, FOLDER_OPEN, "LS302", "high", "Editor task runs as soon as the folder is opened"))
+        if not found and opens_folder(load_json(source.text)):
+            found = [finding(source, "LS302", "high", "Editor task runs as soon as the folder is opened")]
+        yield from found
+    if GIT_HOOK.search(path):
+        yield finding(source, "LS303", "high" if RISKY.search(source.text) else "medium", "Active git hook")
+    if GIT_CONFIG.search(path):
+        yield from matches(source, GIT_COMMANDS, "LS304", "high", "Git config can run a command")
+    if source.name in ("devcontainer.json", ".devcontainer.json"):
+        yield from matches(source, CONTAINER, "LS305", "medium", "Dev container runs a command automatically")
+    if BUILD_CONFIG.match(source.name):
+        yield from matches(source, GUARDED_REQUIRE, "LS306", "medium", "Build config loads a package and swallows failure; check that package")
+    if source.name == "setup.py":
+        yield finding(source, "LS307", "low", "setup.py executes during source installs")
+    if HUSKY.search(path):
+        yield finding(source, "LS309", "high" if RISKY.search(source.text) else "low", "Git hook managed by husky")
+    if source.name in DIRECT:
+        yield finding(source, "LS310", "medium", DIRECT[source.name])
+    if source.name == ".yarnrc.yml":
+        yield from matches(source, YARN_PATH, "LS310", "medium", "Yarn runs a file shipped with the project")
+    if source.name in ("makefile", "gnumakefile") and RISKY.search(source.text):
+        yield from matches(source, RISKY, "LS311", "medium", "Makefile fetches or decodes something", limit=1)
+    if "/.github/workflows/" in path:
+        yield from matches(source, PR_TARGET, "LS312", "medium", "Workflow runs with repository secrets on outside pull requests", limit=1)
+
+
+def _scripts(source: Source) -> Iterator[Finding]:
+    data = load_json(source.text)
+    scripts = data.get("scripts") if isinstance(data, dict) else None
+    if not isinstance(scripts, dict):
+        return
+    for name in LIFECYCLE:
+        command = scripts.get(name)
+        if isinstance(command, str):
+            offset = source.text.find('"%s"' % name)
+            severity = "high" if RISKY.search(command) else "medium"
+            yield finding(source, "LS301", severity, "Script runs automatically on install (%s)" % name, max(offset, 0), command)
