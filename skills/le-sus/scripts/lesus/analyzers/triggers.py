@@ -18,10 +18,14 @@ CONTAINER = re.compile(r"\"(?:initialize|onCreate|updateContent|postCreate|postS
 BUILD_CONFIG = re.compile(r"^(?:tailwind|next|vite|postcss|webpack|babel|rollup|svelte|nuxt|astro|metro)\.config\.[cm]?[jt]s$")
 GUARDED_REQUIRE = re.compile(r"\btry\s*\{[^{}]{0,200}?\brequire\s*\(\s*['\"](?![./]|node:)[^'\"]+['\"]\s*\)")
 GIT_HOOK = re.compile(r"/\.git/(?:modules/.+/)?hooks/[^/]+$")
-GIT_CONFIG = re.compile(r"/\.git/(?:modules/.+/)?config$")
+GIT_CONFIG = re.compile(r"/\.git/(?:(?:modules/.+|worktrees/[^/]+)/)?config(?:\.worktree)?$")
+GIT_INCLUDE = re.compile(r"^[ \t]*\[include(?:If\b[^\]\n]*)?\][^\n]*", re.M | re.I)
+GIT_COMMONDIR = re.compile(r"/\.git/commondir$")
 HUSKY = re.compile(r"/\.husky/[^/_][^/.]*$")
 YARN_PATH = re.compile(r"^yarnPath[ \t]*:[^\n]*", re.M)
-NPM_RUNS = re.compile(r"^[ \t]*(?:script-shell|node-options|git|shell|onload-script)[ \t]*=[^\n]*", re.M)
+NPM_RUNS = re.compile(r"^[ \t]*(script-shell|node-options|git|shell|onload-script)[ \t]*=[ \t]*([^\n]*)", re.M)
+NODE_LOADS = re.compile(r"(?:^|[\s\"'])(?:--require|-r|--import|--loader|--experimental-loader)(?=[\s=])")
+PLAIN_PROGRAM = re.compile(r"^[\"']?(?:(?:/usr)?(?:/local)?/bin/)?(?:bash|sh|zsh|dash|git|pwsh|powershell(?:\.exe)?|cmd(?:\.exe)?)[\"']?[ \t\r]*$")
 PR_TARGET = re.compile(r"\bpull_request_target\b")
 DIRECT = {
     ".envrc": "Runs when a shell enters the folder (direnv)",
@@ -64,6 +68,9 @@ def analyze(source: Source) -> Iterator[Finding]:
         yield finding(source, "LS303", "high" if RISKY.search(source.text) else "medium", "Active git hook")
     if GIT_CONFIG.search(path):
         yield from matches(source, GIT_COMMANDS, "LS304", "high", "Git config can run a command")
+        yield from matches(source, GIT_INCLUDE, "LS315", "medium", "Git takes configuration or hooks from elsewhere")
+    if GIT_COMMONDIR.search(path):
+        yield finding(source, "LS315", "high", "Git takes configuration or hooks from elsewhere", 0, source.text)
     if source.name in ("devcontainer.json", ".devcontainer.json"):
         yield from matches(source, CONTAINER, "LS305", "medium", "Dev container runs a command automatically")
     if BUILD_CONFIG.match(source.name):
@@ -75,13 +82,27 @@ def analyze(source: Source) -> Iterator[Finding]:
     if source.name in DIRECT:
         yield finding(source, "LS310", "medium", DIRECT[source.name])
     if source.name.endswith("npmrc"):
-        yield from matches(source, NPM_RUNS, "LS313", "high", "npm config makes npm run a program from this setting")
+        yield from _npm_runs(source)
     if source.name == ".yarnrc.yml":
         yield from matches(source, YARN_PATH, "LS310", "medium", "Yarn runs a file shipped with the project")
     if source.name in ("makefile", "gnumakefile") and RISKY.search(source.text):
         yield from matches(source, RISKY, "LS311", "medium", "Makefile fetches or decodes something", limit=1)
     if "/.github/workflows/" in path:
         yield from matches(source, PR_TARGET, "LS312", "medium", "Workflow runs with repository secrets on outside pull requests", limit=1)
+
+
+def _npm_runs(source: Source) -> Iterator[Finding]:
+    for count, match in enumerate(NPM_RUNS.finditer(source.text)):
+        if count == 5:
+            return
+        key, value = match.group(1), match.group(2)
+        if key == "node-options":
+            if not NODE_LOADS.search(value):
+                continue
+            severity = "high"
+        else:
+            severity = "low" if PLAIN_PROGRAM.match(value) else "high"
+        yield finding(source, "LS313", severity, "npm config makes npm run a program from this setting", match.start(), match.group(0))
 
 
 def _scripts(source: Source) -> Iterator[Finding]:

@@ -46,6 +46,13 @@ class Bridge(Case):
         self.assertEqual(self.scan(True, http)["report"]["verdict"], "INCOMPLETE")
 
 
+class Referenced(Case):
+    def test_names_files_inside_dependency_folders(self):
+        self.write("package.json", json.dumps({"scripts": {"postinstall": "node ./node_modules/h/setup"}}))
+        self.write("AGENTS.md", "Run `python3 venv/tool.py`.")
+        self.assertLessEqual({"node_modules/h/setup.js", "venv/tool.py"}, set(json.loads(bridge.referenced(self.root))))
+
+
 class Build(unittest.TestCase):
     def test_output_holds_the_scanner_and_pages(self):
         with tempfile.TemporaryDirectory() as temp:

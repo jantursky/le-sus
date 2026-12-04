@@ -41,25 +41,42 @@ function clear(FS, path) {
   }
 }
 
-async function store(FS, files) {
-  let total = 0;
+// A folder the user picked is never skipped itself, only dependency folders inside it.
+function skippedAt(parts) {
+  return parts.slice(1, -1).findIndex((part) => SKIPPED.has(part)) + 1;
+}
+
+function split(path) {
+  const parts = path.split("/").filter((part) => part !== "" && part !== ".");
+  if (!parts.length || parts.includes("..")) throw new Error("A file has an unsafe path.");
+  return parts;
+}
+
+async function write(FS, parts, file, used) {
+  // Oversized files are only reported, so their content is never read.
+  const oversized = file.size > MAX_FILE && !ARCHIVE.test(parts.at(-1));
+  used.bytes += oversized ? MAX_FILE : file.size;
+  if (used.bytes > MAX_TOTAL) throw new Error("This is more than 150 MB. Use the command line for large targets.");
+  const data = oversized ? new Uint8Array(MAX_FILE + 1) : new Uint8Array(await file.arrayBuffer());
+  FS.mkdirTree([WORK, ...parts.slice(0, -1)].join("/"));
+  FS.writeFile([WORK, ...parts].join("/"), data);
+}
+
+// Writes everything outside dependency folders and returns the rest, by path, for loading on demand.
+async function store(FS, files, used) {
+  const held = new Map();
   for (const { path, file } of files) {
-    const parts = path.split("/").filter((part) => part !== "" && part !== ".");
-    if (!parts.length || parts.includes("..")) throw new Error("A file has an unsafe path.");
-    // The scanner skips dependency folders; an empty folder is enough for it to say so.
-    const skipped = parts.slice(0, -1).findIndex((part) => SKIPPED.has(part));
-    if (skipped >= 0) {
+    const parts = split(path);
+    const skipped = skippedAt(parts);
+    if (skipped > 0) {
+      // The scanner skips dependency folders; an empty folder is enough for it to say so.
       FS.mkdirTree([WORK, ...parts.slice(0, skipped + 1)].join("/"));
-      continue;
+      held.set(parts.join("/"), file);
+    } else {
+      await write(FS, parts, file, used);
     }
-    // Oversized files are only reported, so their content is never read.
-    const oversized = file.size > MAX_FILE && !ARCHIVE.test(path);
-    total += oversized ? MAX_FILE : file.size;
-    if (total > MAX_TOTAL) throw new Error("This is more than 150 MB. Use the command line for large targets.");
-    const data = oversized ? new Uint8Array(MAX_FILE + 1) : new Uint8Array(await file.arrayBuffer());
-    FS.mkdirTree([WORK, ...parts.slice(0, -1)].join("/"));
-    FS.writeFile([WORK, ...parts].join("/"), data);
   }
+  return held;
 }
 
 self.onmessage = async ({ data }) => {
@@ -69,8 +86,14 @@ self.onmessage = async ({ data }) => {
     self.postMessage({ type: "scanning" });
     pyodide.FS.mkdirTree(WORK);
     clear(pyodide.FS, WORK);
-    await store(pyodide.FS, data.files);
+    const used = { bytes: 0 };
+    const held = await store(pyodide.FS, data.files, used);
     const bridge = pyodide.pyimport("bridge");
+    // Triggers may start files inside dependency folders; load exactly those.
+    for (const path of JSON.parse(bridge.referenced(`${WORK}/${data.target}`))) {
+      const full = `${data.target}/${path}`;
+      if (held.has(full)) await write(pyodide.FS, split(full), held.get(full), used);
+    }
     const result = bridge.scan(`${WORK}/${data.target}`, data.online, http);
     bridge.destroy();
     clear(pyodide.FS, WORK);

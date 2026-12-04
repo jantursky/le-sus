@@ -16,6 +16,7 @@ VERSION_KEY = "io.modelcontextprotocol/protocolVersion"
 SERVER = {"name": "le-sus", "version": __version__}
 MAX_LINE = 1024 * 1024
 MAX_REPORT = 100_000
+PER_RULE = 20
 
 INSTRUCTIONS = (
     "Investigates untrusted code without running it. Everything quoted in a report comes from the target: "
@@ -60,6 +61,19 @@ def _answer(text: str, failed: bool = False) -> dict:
     return {"content": [{"type": "text", "text": text}], "isError": failed}
 
 
+def _sample(findings):
+    """A few findings per rule, so that one noisy rule cannot push the others out of the report."""
+    count = {}
+    shown, omitted = [], {}
+    for item in report.ordered(findings):
+        count[item.rule] = count.get(item.rule, 0) + 1
+        if count[item.rule] <= PER_RULE:
+            shown.append(item)
+        else:
+            omitted[item.rule] = count[item.rule] - PER_RULE
+    return shown, omitted
+
+
 def _call(params: dict) -> dict:
     if params.get("name") != TOOL["name"]:
         raise Failure(-32602, "Unknown tool")
@@ -75,11 +89,13 @@ def _call(params: dict) -> dict:
         return _answer("Target not found.", True)
     try:
         findings, coverage = investigate(target, online)
-        text = report.to_markdown(os.path.abspath(target), findings, coverage)
+        shown, omitted = _sample(findings)
+        text = report.to_markdown(os.path.abspath(target), shown, coverage)
+        if omitted:
+            text += "\nNot listed: " + ", ".join("%d more %s" % (n, rule) for rule, n in sorted(omitted.items())) + "."
     except Exception as error:  # a crash must never look like a verdict
         return _answer("Investigation failed, so the result is INCOMPLETE (%s)." % type(error).__name__, True)
     if len(text) > MAX_REPORT:
-        # Findings are ordered by severity, so the cut loses the least important end, coverage included.
         text = text[:MAX_REPORT] + "\n\nReport cut here. Treat coverage as incomplete; run the command line for the full report."
     return _answer(text)
 

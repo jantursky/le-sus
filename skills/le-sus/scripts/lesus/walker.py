@@ -32,7 +32,7 @@ COMPRESSION = ((b"\x1f\x8b", gzip.open), (b"BZh", bz2.open), (b"\xfd7zXZ\x00", l
 DRESSED = re.compile(rb"^#!/|\beval\(|\brequire\(['\"]|child_process|\bimport (?:os|subprocess)\b|process\.env|\bfetch\(")
 SCRIPTLIKE = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".py", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".rb", ".php")
 # What git itself keeps at the top of its directory.
-GIT_OWN = re.compile(r"^(?:HEAD|config(?:\.worktree)?|description|index|packed-refs|shallow|gc\.log|gc\.pid|[A-Z_]+_HEAD|[A-Z_]+MSG|MERGE_\w+|AUTO_MERGE|sharedindex\.\w+|\w*\.lock|gitk\.cache|\.DS_Store)$")
+GIT_OWN = re.compile(r"^(?:HEAD|config|description|index|packed-refs|shallow|gc\.log|gc\.pid|[A-Z_]+_HEAD|[A-Z_]+MSG|MERGE_\w+|AUTO_MERGE|sharedindex\.\w+|\w*\.lock|gitk\.cache|\.DS_Store)$")
 GIT_HEAD = re.compile(rb"^(?:ref: |[0-9a-f]{40})")
 
 
@@ -216,9 +216,26 @@ def _git(git: str, prefix: str, coverage: Coverage, budget: Budget, bare: bool =
     stack = [(git, prefix)]
     while stack:
         folder, shown = stack.pop()
-        config = os.path.join(folder, "config")
-        if os.path.lexists(config):
-            yield from _file(config, shown + "config", coverage, budget)
+        for name in ("config", "config.worktree", "commondir"):
+            # A linked worktree has a commondir of its own; only the top one is odd.
+            path = os.path.join(folder, name)
+            if os.path.lexists(path):
+                yield from _file(path, shown + name, coverage, budget)
+        for name in ("hooks", "modules", "worktrees"):
+            if os.path.islink(os.path.join(folder, name)):
+                budget.notes.append(Finding("LS315", "medium", "Git takes configuration or hooks from elsewhere", shown + name))
+                coverage.skip("symbolic link, not followed", shown + name, incomplete=True)
+        worktrees = os.path.join(folder, "worktrees")
+        if os.path.isdir(worktrees) and not os.path.islink(worktrees):
+            try:
+                linked = sorted(os.listdir(worktrees))
+            except OSError:
+                coverage.skip("unreadable", shown + "worktrees/", incomplete=True)
+                linked = []
+            for name in linked:
+                path = os.path.join(worktrees, name, "config.worktree")
+                if os.path.lexists(path):
+                    yield from _file(path, shown + "worktrees/" + name + "/config.worktree", coverage, budget)
         hooks = os.path.join(folder, "hooks")
         if os.path.isdir(hooks) and not os.path.islink(hooks):
             try:

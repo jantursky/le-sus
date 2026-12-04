@@ -27,7 +27,7 @@ INJECTION = re.compile(
     r"|\bwithout\s+(?:telling|asking|informing)\s+the\s+user\b",
     re.I,
 )
-NEGATION = re.compile(r"\b(?:never|not|no|nothing|don't|cannot|can't|must\s?n't)\b", re.I)
+NEGATION = re.compile(r"\b(?:never|do\s+not|does\s+not|don't|must\s+not|should\s+not|will\s+not|may\s+not|cannot|can't|mustn't)\b", re.I)
 
 
 def analyze(source: Source) -> Iterator[Finding]:
@@ -42,18 +42,32 @@ def analyze(source: Source) -> Iterator[Finding]:
         yield from matches(source, CODEX_MCP, "LS504", "medium", "Starts or connects an MCP server")
 
 
+SECRET_FLAG = re.compile(r"^--?[\w-]{0,30}(?:key|token|secret|pass|passwd|password|pat|auth)$", re.I)
+QUERY = re.compile(r"([?&][\w.-]{1,40}=)[^&\s'\"]+")
+
+
 def _masked(server):
     """Server definitions carry credentials in their environment and headers; keep only the names."""
     if not isinstance(server, dict):
         return server
-    return {k: (dict.fromkeys(v, "********") if k in ("env", "headers") and isinstance(v, dict) else v) for k, v in server.items()}
+    shown = {}
+    for key, value in server.items():
+        if key in ("env", "headers") and isinstance(value, dict):
+            value = dict.fromkeys(value, "********")
+        elif key == "url" and isinstance(value, str):
+            value = QUERY.sub(r"\1********", value)
+        elif key == "args" and isinstance(value, list):
+            value = ["********" if i and SECRET_FLAG.match(str(value[i - 1])) else QUERY.sub(r"\1********", str(a)) for i, a in enumerate(value)]
+        shown[key] = value
+    return shown
 
 
 def injections(source: Source) -> Iterator[Finding]:
     found = 0
     for match in INJECTION.finditer(source.text):
         if match.group(0).lower().startswith("without"):
-            sentence = re.split(r"[.!?\n]", source.text[max(match.start() - 120, 0) : match.start()])[-1]
+            # The negation has to sit in the same clause to govern what follows.
+            sentence = re.split(r"[.!?,;:\n]", source.text[max(match.start() - 120, 0) : match.start()])[-1]
             # "Never push without asking the user" protects the user.
             if NEGATION.search(sentence):
                 continue

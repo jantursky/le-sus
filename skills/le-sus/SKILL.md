@@ -4,7 +4,7 @@ description: Investigate an untrusted repository, folder, file or zip/tar archiv
 license: MIT
 compatibility: Needs Python 3.9 or newer, standard library only. Network access is optional.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Le Sus

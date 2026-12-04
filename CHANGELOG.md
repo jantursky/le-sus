@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-04
+
 ### Added
 
 - Static browser demo that runs the scanner locally with Pyodide.
@@ -19,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ### Fixed
 
+- A second review: private pnpm packages could be sent online, SSH key theft through a joined path and `cp.exec(atob(...))` were missed, git configuration could be taken from places that were not read, evidence redaction could disguise a host, mask ordinary text or miss common secret shapes, harmless npmrc settings were rated high, and the browser demo disagreed with the command line about dependency folders.
 - Secrets could appear unredacted in quoted evidence.
 - `--online` could send private package names, and a target could switch lookups off.
 - Payloads could be hidden by a guessed UTF-16 encoding, a damaged tar header, a git directory or a media signature.

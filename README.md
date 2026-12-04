@@ -99,7 +99,7 @@ python3 -I skills/le-sus/scripts/le_sus.py project.zip --online --format json
 python3 web/build.py --serve
 ```
 
-`vercel.json` builds it into `web/dist` and sets a strict content security policy. The page loads Pyodide and a font from `cdn.jsdelivr.net`, and takes selections up to 150 MB.
+`vercel.json` builds it into `web/dist` and sets a content security policy. The page loads Pyodide and a font from `cdn.jsdelivr.net`, and takes selections up to 150 MB.
 
 ## How it works
 

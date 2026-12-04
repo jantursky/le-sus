@@ -127,7 +127,11 @@ WRITES = re.compile(
 
 
 # Passing a key to ssh uses it; it does not read it.
-SSH_USE = re.compile(r"\b(?:ssh|sftp|ssh-add|ssh-keygen)\b[^\n]{0,200}$")
+SSH_USE = re.compile(
+    r"(?:^|[;&|]|\$\()[ \t]*(?:sudo[ \t]+)?(?:(?:ssh|sftp)[ \t](?:[^\n;&|]{0,150}[ \t])?-i[ \t]*|ssh-add[ \t]+|ssh-keygen[ \t][^\n;&|]{0,100}-f[ \t]*)"
+    r"[\"']?[^\s\"';&|]{0,80}\Z",
+    re.M,
+)
 # How close a write has to be to a place for the place to be what is written.
 NEAR = 400
 MAX_PLACES = 50
@@ -137,7 +141,8 @@ def _private(text: str):
     for count, match in enumerate(PRIVATE_DATA.finditer(text)):
         if count == MAX_PLACES:
             return match
-        if not SSH_USE.search(text, max(match.start() - 220, 0), match.start()):
+        line = max(text.rfind("\n", 0, match.start()) + 1, match.start() - 300)
+        if not SSH_USE.search(text[line : match.start()]):
             return match
     return None
 

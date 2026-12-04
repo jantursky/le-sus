@@ -16,6 +16,7 @@ FIELD = r"^[ \t]+%s:?[ \t]+\"?([^\"\s]+)"
 YARN_VERSION = re.compile(FIELD % "version", re.M)
 YARN_RESOLVED = re.compile(FIELD % "resolved", re.M)
 YARN_RESOLUTION = re.compile(FIELD % "resolution", re.M)
+SNAPSHOTS = re.compile(r"^snapshots:[ \t\r]*$", re.M)
 TARBALL_FIELD = re.compile(r"\btarball:[ \t]*['\"]?([^'\"\s,}]+)")
 GIT_FIELD = re.compile(r"\b(?:repo|directory):|\btype:[ \t]*(?:git|directory)\b")
 
@@ -57,6 +58,8 @@ def _yarn(text: str) -> Iterator[Entry]:
 
 
 def _pnpm(text: str) -> Iterator[Entry]:
+    # "snapshots:" repeats every package without saying where it came from.
+    text = SNAPSHOTS.split(text, 1)[0]
     for match in PNPM_ENTRY.finditer(text):
         key = PNPM_KEY.match(match.group(1))
         if not key:

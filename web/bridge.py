@@ -3,8 +3,11 @@ import json
 import os
 import urllib.parse
 
-from lesus import osv, registry, report
+from lesus import follow, osv, registry, report
+from lesus.analyzers import agents
 from lesus.cli import investigate
+from lesus.model import Coverage
+from lesus.walker import walk
 
 
 def _requests(http):
@@ -32,6 +35,21 @@ def _requests(http):
         return json.loads(text)
 
     return get, send
+
+
+def referenced(target):
+    """Paths inside a folder target that triggers or agent instructions point at, as a JSON list.
+
+    The page asks for these so that it can load them even from folders it otherwise leaves out.
+    """
+    wanted = []
+    if os.path.isdir(target):
+        for source in walk(target, Coverage(), []):
+            for path in follow.references(source):
+                wanted.extend(path + ending for ending in follow.RESOLUTIONS)
+            if agents.INSTRUCTIONS.search(source.path):
+                wanted.extend(p for places in follow.mentions(source) for p in places)
+    return json.dumps(wanted[:2000])
 
 
 def scan(target, online, http):

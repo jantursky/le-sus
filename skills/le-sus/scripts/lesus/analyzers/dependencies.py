@@ -7,7 +7,7 @@ from ..model import Finding, Source
 from .common import finding, load_json, matches
 
 SECTIONS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
-REMOTE = re.compile(r"^(?:git\b|git\+|https?:|ssh:|github:|file:|[\w.-]+/[\w.-]+(?:#.*)?$)", re.I)
+REMOTE = re.compile(r"^(?:git\b|git\+|https?:|ssh:|github:|gitlab:|bitbucket:|gist:|file:|\.{1,2}/|~?/|[\w.-]+/[\w.-]+(?:#.*)?$)", re.I)
 LOCKFILES = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml")
 RESOLVED = re.compile(r"(?:\bresolved\s+\"|\btarball:\s*)((?:https?:|git\+|git:|ssh:)[^\"\s,}]+)")
 TARBALL = re.compile(r"^https://registry\.(?:npmjs\.org|yarnpkg\.com)/((?:@[^/]+(?:/|%2[fF]))?[^/@]+)/-/[^/]+?-(\d+\.\d+\.\d+[^/]*?)\.tgz(?:[#?].*)?$")

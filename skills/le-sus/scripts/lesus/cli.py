@@ -1,6 +1,7 @@
 import argparse
 import os
 import sys
+import time
 from typing import Dict, List, Optional
 
 from . import __version__, follow, osv, registry, report
@@ -10,13 +11,19 @@ from .private import Plan
 from .walker import exists_inside, read_inside, walk
 
 MAX_MENTIONED = 200
+# Crafted files can be slow to match; past this the answer is "incomplete" rather than late.
+MAX_SECONDS = 120
 
 
 def _read(target: str, coverage: Coverage, findings: List[Finding], plan: Plan) -> None:
     analyzed = set()
     mentioned: List[List[str]] = []
     triggered: Dict[str, str] = {}
+    deadline = time.monotonic() + MAX_SECONDS
     for source in walk(target, coverage, findings):
+        if time.monotonic() > deadline:
+            coverage.skip("time limit reached, this and later files not analyzed", source.path, incomplete=True)
+            break
         analyzed.add(source.path)
         _analyze(source, findings, coverage)
         if agents.INSTRUCTIONS.search(source.path):

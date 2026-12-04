@@ -46,6 +46,8 @@ DECODE_RUN = re.compile(
     r"|\bFunction\s*\(\s*['\"]require['\"]"
     r"|\bbase64\s+(?:-d|-D|--decode)\b[^\n|]{0,80}\|\s*(?:sudo\s+)?(?:ba|z)?sh\b"
 )
+# `.exec` is usually a regular expression, unless the file brings in child_process.
+MEMBER_EXEC = re.compile(r"(?<=[\w$\])])\.exec(?:Sync)?\s*\([^\n]{0,120}?(?:atob\s*\(|b64decode|['\"]base64['\"]|fromCharCode)")
 OBFUSCATED = re.compile(r"\b_0x[0-9a-f]{4,}\b")
 BLOB = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{800,}={0,2}")
 DYNAMIC = re.compile(r"\beval\s*\(|\bnew\s+Function\s*\(|\bchild_process\b|\bos\.system\s*\(|\bsubprocess\.")
@@ -119,6 +121,8 @@ def analyze(source: Source) -> Iterator[Finding]:
                 break
             yield finding(source, "LS105", severity, "Downloads something and runs it", match.start(), match.group(0))
     yield from matches(source, DECODE_RUN, "LS106", "high", "Decodes data and executes it")
+    if "child_process" in source.text and not DECODE_RUN.search(source.text):
+        yield from matches(source, MEMBER_EXEC, "LS106", "high", "Decodes data and executes it")
     if len(OBFUSCATED.findall(source.text)) >= 10:
         yield from matches(source, OBFUSCATED, "LS107", "high", "Obfuscator-style identifiers", limit=1)
     if is_code:

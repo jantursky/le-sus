@@ -9,33 +9,47 @@ EVIDENCE_LIMIT = 160
 MASK = "********"
 KNOWN_SECRETS = re.compile(
     r"\b(?:npm_[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}"
-    r"|sk-[A-Za-z0-9_-]{16,}|xox[abprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+)"
+    r"|sk-(?:ant|proj)-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9]{32,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{16,}"
+    r"|xox[abprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+)"
 )
+LABEL = r"(?:token|secret|passwd|password|passphrase|api[_-]?key|private[_-]?key|_auth|authorization|credential|(?<=[_-])pass|(?<=[_-])pwd)"
+FLAG = r"--?(?:[\w-]{0,20}-)?(?:token|secret|password|passwd|api[_-]?key|pat|auth-key)"
 # Each keeps the first group and hides what follows it.
 LABELLED_SECRETS = (
-    re.compile(r"(\b[A-Za-z][\w+.-]{0,30}://)[^/\s'\"<>]{1,300}@"),
+    # Credentials in an address. A "?" or "#" ends the host, so neither may be swallowed.
+    re.compile(r"(\b[A-Za-z][\w+.-]{0,30}://)[^/?#\s'\"<>]{1,300}@"),
+    re.compile(r"(\b[A-Za-z][\w+.-]{0,30}://)[^/?#\s:@'\"<>]{1,100}:(?!\d{1,5}/)[^?#\s@'\"<>]{1,200}@"),
+    re.compile(r"(hooks\.slack\.com/services/|discord(?:app)?\.com/api/webhooks/|api\.telegram\.org/bot)[\w/:-]{10,}"),
+    re.compile(r"(\s(?:-u|--user)[ =]?[\"']?[^\s:'\"]{1,80}:)[^\s'\"]{3,}"),
     re.compile(r"(\b(?:Bearer|Basic)\s+)[A-Za-z0-9+/=._~-]{8,}", re.I),
-    re.compile(
-        r"((?:token|secret|passwd|password|api[_-]?key|_auth|authorization|credential)[\w-]{0,20}[\"']?(?:\s*[:=]\s*|\s+(?=[\w+/=.-]{12}))"
-        r"[\"']?(?!(?:Bearer|Basic)\b|\$|\*))[^\s'\",;&|}]{6,}",
-        re.I,
-    ),
+    # Quoted values are hidden up to the closing quote, whatever they contain.
+    re.compile(r"(" + LABEL + r"[\w-]{0,20}[\"']?\s*[:=]\s*([\"']))(?!\$|\*|(?:Bearer|Basic)\b)(?:(?!\2)[^\n]){4,300}", re.I),
+    re.compile(r"(" + LABEL + r"[\w-]{0,20}\s*=\s*)(?!\$|\*|[\w.]*\()[^\s'\",;&|()}]{6,}", re.I),
+    # After a colon only something that looks generated is hidden; prose follows colons too.
+    re.compile(r"(" + LABEL + r"[\w-]{0,20}[\"']?\s*:\s*)(?=[^\s'\",;&|()}]{0,80}\d|[^\s'\",;&|()}]{20})(?!\$|\*)[^\s'\",;&|()}]{8,}", re.I),
+    re.compile(r"((?<![\w-])" + FLAG + r"[ =]+[\"']?)(?!\$|\*|-)[^\s'\",;&|]{6,}", re.I),
 )
 # Characters that pass isprintable() yet show nothing.
 UNSEEN = re.compile("[\u115f\u1160\u3164\uffa0\ufe00-\ufe0f\U000e0100-\U000e01ef]")
 
 
+def _hide(match) -> str:
+    return match.group(1) + MASK + ("@" if match.group(0).endswith("@") else "")
+
+
 def redact(text: str) -> str:
     text = KNOWN_SECRETS.sub(lambda m: m.group(0)[:4] + MASK, text)
     for pattern in LABELLED_SECRETS:
-        text = pattern.sub(lambda m: m.group(1) + MASK + ("@" if m.group(0).endswith("@") else ""), text)
+        text = pattern.sub(_hide, text)
     return text
 
 
-def printable(text: str, limit: int = EVIDENCE_LIMIT) -> str:
+def printable(text: str, limit: int = EVIDENCE_LIMIT, secrets: bool = True) -> str:
     """Make untrusted text safe to show to a terminal, a Markdown page or a model."""
     # Redact before cutting, so a cut cannot leave half a secret unrecognised.
-    flat = redact(" ".join(text[: limit * 8].split()))
+    flat = " ".join(text[: limit * 8].split())
+    if secrets:
+        flat = redact(flat)
     shown = "".join(c if c.isprintable() and not UNSEEN.match(c) else "<U+%04X>" % ord(c) for c in flat).replace("`", "'")
     return shown if len(shown) <= limit else shown[:limit] + "..."
 

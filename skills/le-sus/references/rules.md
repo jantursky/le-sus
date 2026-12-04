@@ -31,8 +31,9 @@
 | LS310 | medium | `.envrc`, `.pnpmfile.cjs`, `binding.gyp`, `yarnPath` |
 | LS311 | medium | Makefile that fetches or decodes |
 | LS312 | medium | `pull_request_target` workflow |
-| LS313 | high | npmrc setting that makes npm run a program |
+| LS313 | high, low for a plain shell name | npmrc setting that makes npm run a program or load a module |
 | LS314 | medium | Script stored inside a git directory |
+| LS315 | high or medium | Git takes configuration or hooks from elsewhere: `commondir`, `include`, symlinked hooks, modules or worktrees |
 | LS401 | medium | npm dependency from git, URL or path |
 | LS402 | medium | Lockfile URL outside the public registry |
 | LS403 | medium | `overrides` or `resolutions` pointing at another package or origin |
@@ -62,6 +63,8 @@
 | LS704 | high with network use, else medium | Persistence: scheduled tasks, services, login items, shell startup files, SSH keys |
 
 ## Limits
+
+A scan that runs longer than two minutes stops and is incomplete. The MCP report lists 20 findings per rule and counts the rest.
 
 LS701 to LS704 are patterns within one file, not program analysis: values passed between files, renamed functions and built-up strings get past them. Files that agent instructions point at are read in folder targets only.
 

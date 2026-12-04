@@ -10,6 +10,12 @@ const VERDICTS = {
   "NO KNOWN INDICATORS": ["clear", "No known indicators", "Nothing known matched. This does not show the target is safe."],
 };
 
+const MAX_FILES = 20000;
+const MAX_LISTED = 200000;
+const TOO_MANY = "This has too many files for the browser. Use the command line for large targets.";
+// Folders the scanner leaves out do not count against the limit; git objects are not analyzed either.
+const inDependencies = (path) => /^[^/]+\/(?:.*\/)?(?:node_modules|\.venv|venv|__pycache__|\.next|\.codegraph)\/|(?:^|\/)\.git\/objects\//.test(path);
+
 let worker;
 let busy = false;
 let markdown = "";
@@ -23,9 +29,10 @@ function start() {
     if (data.type === "failed") fail(data.message);
   };
   worker.onerror = () => {
-    fail("The scanner engine could not start. Check your connection and try again.");
+    // Restarted by the next scan, so a worker that cannot load does not loop.
     worker.terminate();
-    start();
+    worker = undefined;
+    fail("The scanner engine could not start. Check your connection and try again.");
   };
 }
 
@@ -89,8 +96,9 @@ function finish({ report, markdown: text }) {
 // files: [{path, file}]. A lone file is scanned as a file, a folder as a folder.
 function scan(files) {
   if (busy) return;
+  if (files.length > MAX_LISTED) return fail(TOO_MANY);
   if (!files.length) return fail("There is nothing to scan in that selection.");
-  if (files.length > 20000) return fail("This has more than 20,000 files. Use the command line for large targets.");
+  if (files.filter(({ path }) => !inDependencies(path)).length > MAX_FILES) return fail(TOO_MANY);
   const tops = new Set(files.map(({ path }) => path.split("/")[0]));
   const folder = tops.size === 1 && files[0].path.includes("/");
   let target;
@@ -108,13 +116,14 @@ function scan(files) {
   busy = true;
   results.hidden = true;
   say("Loading the scanner. The first time downloads about 6 MB.", true);
+  if (!worker) start();
   worker.postMessage({ files, target, online: $("online").checked });
 }
 
 const picked = (input) => [...input.files].map((file) => ({ path: file.webkitRelativePath || file.name, file }));
 
 async function walk(entry, prefix, found) {
-  if (found.length > 20000) return;
+  if (found.length > MAX_LISTED) return;
   if (entry.isFile) {
     const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
     found.push({ path: prefix + entry.name, file });
@@ -160,7 +169,7 @@ for (const [button, input] of [["choose-file", "file"], ["choose-folder", "folde
 }
 
 $("cancel").addEventListener("click", () => {
-  worker.terminate();
+  worker?.terminate();
   busy = false;
   start();
   say("Scan cancelled.");
