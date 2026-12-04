@@ -126,7 +126,7 @@ python3 web/build.py --serve
 
 ## How it works
 
-1. `scripts/lesus/walker.py` reads text into memory. It follows no links and writes nothing.
+1. `scripts/lesus/walker.py` reads text into memory. It follows no links and writes nothing. Files over 2 MiB are left out, except documents and pictures (12 MiB) and npm, yarn and pnpm lockfiles (20 MiB; over 2 MiB read for dependencies and credentials only).
 2. `scripts/lesus/analyzers/` match [the rules](skills/le-sus/references/rules.md).
 3. `scripts/lesus/registry.py` and `osv.py` do the optional online checks.
 4. The agent follows [SKILL.md](skills/le-sus/SKILL.md) to read the leads and write the report.

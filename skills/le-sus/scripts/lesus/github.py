@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
 
 from . import osv, registry
-from .model import Coverage, Finding, printable
+from .model import FULL_TEXT, LOCKFILES, Coverage, Finding, printable
 from .walker import SCRIPTLIKE, SKIPPED_DIRS, Memory, limit, too_large
 
 PREFIXES = ("https://github.com/", "github:")
@@ -255,7 +255,8 @@ def _sort(listing: Listing, entries: list, commit: str) -> None:
                 coverage.skip(too_large(path), path, incomplete=True)
             else:
                 wanted.append(item)
-    wanted.sort(key=lambda f: (not TRIGGERS.search(f.path), f.size > 2 * 1024 * 1024, not f.path.lower().endswith(TEXTUAL), f.path.count("/"), f.path))
+    # Large lockfiles go last: a few of them could otherwise use up the room for everything else.
+    wanted.sort(key=lambda f: (f.size > FULL_TEXT and f.path.rsplit("/", 1)[-1].lower() in LOCKFILES, not TRIGGERS.search(f.path), f.size > 2 * 1024 * 1024, not f.path.lower().endswith(TEXTUAL), f.path.count("/"), f.path))
     total = 0
     for item in wanted:
         if len(listing.files) >= MAX_FILES or total + item.size > MAX_BYTES:

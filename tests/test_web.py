@@ -14,8 +14,8 @@ sys.path.insert(0, WEB)
 
 import bridge  # noqa: E402
 import build  # noqa: E402
-from lesus import cli, connections, walker  # noqa: E402
-from lesus.model import Source  # noqa: E402
+from lesus import cli, connections, formats, walker  # noqa: E402
+from lesus.model import LOCKFILES, Source  # noqa: E402
 
 
 def answers(status, body):
@@ -158,6 +158,17 @@ class Surroundings(Case):
 
 
 class Limits(unittest.TestCase):
+    def test_the_page_reads_files_as_far_as_the_scanner_does(self):
+        with open(os.path.join(WEB, "worker.js"), encoding="utf-8") as handle:
+            script = handle.read()
+        for name, value in (("MAX_FILE", walker.MAX_FILE), ("MAX_BINARY", formats.MAX_BINARY), ("MAX_LOCKFILE", walker.MAX_LOCKFILE)):
+            self.assertIn("const %s = %d * 1024 * 1024;" % (name, value // 1024 // 1024), script)
+        pattern = re.compile(re.search(r"const LOCKFILE = /(.+)/i;", script).group(1).replace("\\/", "/"), re.I)
+        for name in LOCKFILES:
+            self.assertEqual(walker.limit("a/" + name), walker.MAX_LOCKFILE)
+            self.assertRegex("a/" + name, pattern)
+        self.assertNotRegex("a/not-yarn.lock", pattern)
+
     def test_the_page_reads_every_archive_the_scanner_does(self):
         with open(os.path.join(WEB, "worker.js"), encoding="utf-8") as handle:
             pattern = re.search(r"const ARCHIVE = /(.+)/i;", handle.read()).group(1)

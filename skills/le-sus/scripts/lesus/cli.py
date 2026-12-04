@@ -1,12 +1,13 @@
 import argparse
 import os
+import posixpath
 import sys
 import time
-from typing import Dict, Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional, Tuple
 
 from . import __version__, follow, github, osv, package, registry, report
-from .analyzers import agents, analyze
-from .model import EXIT_CODES, Coverage, Finding, Source, printable, verdict
+from .analyzers import agents, analyze, dependencies
+from .model import EXIT_CODES, FULL_TEXT, LOCKFILES, Coverage, Finding, Source, printable, verdict
 from .private import Plan
 from .walker import DISK, exists_inside, read_inside, walk
 
@@ -19,6 +20,8 @@ def _read(target: str, coverage: Coverage, findings: List[Finding], plan: Plan, 
     analyzed = set()
     mentioned: List[List[str]] = []
     triggered: Dict[str, str] = {}
+    pointing: List[Tuple[Source, list]] = []
+    partial = set()
     deadline = time.monotonic() + MAX_SECONDS
     for source in walk(target, coverage, findings, fs):
         if time.monotonic() > deadline:
@@ -26,6 +29,12 @@ def _read(target: str, coverage: Coverage, findings: List[Finding], plan: Plan, 
             break
         analyzed.add(source.path)
         _analyze(source, findings, coverage)
+        if source.name in LOCKFILES and len(source.text) > FULL_TEXT:
+            partial.add(source.path)
+        if source.name == "package.json":
+            found = dependencies.local(source)
+            if found:
+                pointing.append((source, found))
         if agents.INSTRUCTIONS.search(source.path):
             mentioned.extend(_mentions(source, coverage))
         references = follow.references(source)
@@ -33,9 +42,31 @@ def _read(target: str, coverage: Coverage, findings: List[Finding], plan: Plan, 
             coverage.skip("trigger reference limit reached", source.path, incomplete=True)
         for path in references[: follow.MAX_REFERENCES]:
             triggered.setdefault(path, source.path)
-        plan.read(source)
+        try:
+            plan.read(source)
+        except Exception as error:
+            coverage.skip("analysis failed (%s)" % type(error).__name__, source.path, incomplete=True)
+    for path in sorted(triggered):
+        if any(path + ending in partial for ending in follow.RESOLUTIONS):
+            coverage.skip("started by a trigger but read for dependencies and credentials only", path, incomplete=True)
+    _judge_local(pointing, analyzed, findings)
     _follow(target, triggered, analyzed, findings, coverage, fs)
     _read_mentioned(target, mentioned, analyzed, findings, coverage, fs)
+
+
+def _judge_local(pointing, analyzed, findings: List[Finding]) -> None:
+    """A dependency on a folder of the target is low only if that folder's manifest was read here."""
+    reported = {(f.path, f.evidence): at for at, f in enumerate(findings) if f.rule == "LS401"}
+    for source, found in pointing:
+        unread = 0
+        for name, spec, folder in found:
+            read = posixpath.normpath(posixpath.join(folder, "package.json")) in analyzed
+            at = reported.get((source.path, printable("%s: %s" % (name, spec))))
+            if read and at is not None:
+                findings[at] = dependencies.local_finding(source, name, spec, True)
+            elif not read and at is None and unread < 20:
+                unread += 1
+                findings.append(dependencies.local_finding(source, name, spec, False))
 
 
 def _analyze(source: Source, findings: List[Finding], coverage: Coverage) -> None:

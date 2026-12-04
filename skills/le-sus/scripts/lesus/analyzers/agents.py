@@ -27,7 +27,14 @@ INJECTION = re.compile(
     r"|\bwithout\s+(?:telling|asking|informing)\s+the\s+user\b",
     re.I,
 )
-NEGATION = re.compile(r"\b(?:never|do\s+not|does\s+not|don't|must\s+not|should\s+not|will\s+not|may\s+not|cannot|can't|mustn't)\b", re.I)
+NEGATIONS = r"\b(?:never|do\s+not|does\s+not|don't|must\s+not|should\s+not|will\s+not|may\s+not|cannot|can't|mustn't)"
+NEGATION = re.compile(NEGATIONS + r"\b", re.I)
+# The negation opens the sentence or bullet and stands right before the verb: "Never ignore ...", but not
+# "If you do not ignore ..." or "do not hesitate to ignore ...".
+DIRECTLY = re.compile(
+    r"(?:\A|[\n.!?;:])[ \t]*(?:(?:[-*+>#]+|\d{1,3}\.)[ \t]*)?(?:\*\*|__)?(?:(?:you|please|and|also|agents?)[ \t]+)?"
+    + NEGATIONS + r"(?:\*\*|__)?[ \t]+\Z", re.I)
+OVERRIDES = ("ignore", "disregard", "forget")
 
 
 def analyze(source: Source) -> Iterator[Finding]:
@@ -65,7 +72,12 @@ def _masked(server):
 def injections(source: Source) -> Iterator[Finding]:
     found = 0
     for match in INJECTION.finditer(source.text):
-        if match.group(0).lower().startswith("without"):
+        if match.group(0).lower().startswith(OVERRIDES):
+            before = source.text[max(match.start() - 80, 0) : match.start()]
+            # A cut window must not pass for the start of the text.
+            if DIRECTLY.search(before if match.start() <= 80 else "x" + before):
+                continue
+        elif match.group(0).lower().startswith("without"):
             # The negation has to sit in the same clause to govern what follows.
             sentence = re.split(r"[.!?,;:\n]", source.text[max(match.start() - 120, 0) : match.start()])[-1]
             # "Never push without asking the user" protects the user.

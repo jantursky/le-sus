@@ -7,6 +7,10 @@ EVIDENCE_LIMIT = 160
 
 
 MASK = "********"
+# Read up to a larger size than other text: the dependency rules and online checks live on them.
+LOCKFILES = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml")
+# Up to this size every rule reads a text. A larger lockfile gets only those whose cost grows with its length.
+FULL_TEXT = 2 * 1024 * 1024
 KNOWN_SECRETS = re.compile(
     r"\b(?:npm_[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}"
     r"|sk-(?:ant|proj)-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9]{32,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{16,}"

@@ -1,17 +1,20 @@
 """Dependencies that bypass the public registry, judged from files alone."""
+import posixpath
 import re
 from bisect import bisect_right
-from typing import Dict, Iterator, List, Tuple
+from itertools import islice
+from typing import Dict, Iterator, List, Optional, Tuple
 
-from ..model import Finding, Source
+from ..model import LOCKFILES, Finding, Source
 from .common import finding, load_json, matches
 
 SECTIONS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
 REMOTE = re.compile(r"^(?:git\b|git\+|https?:|ssh:|github:|gitlab:|bitbucket:|gist:|file:|\.{1,2}/|~?/|[\w.-]+/[\w.-]+(?:#.*)?$)", re.I)
-LOCKFILES = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml")
 RESOLVED = re.compile(r"(?:\bresolved\s+\"|\btarball:\s*)((?:https?:|git\+|git:|ssh:)[^\"\s,}]+)")
 TARBALL = re.compile(r"^https://registry\.(?:npmjs\.org|yarnpkg\.com)/((?:@[^/]+(?:/|%2[fF]))?[^/@]+)/-/[^/]+?-(\d+\.\d+\.\d+[^/]*?)\.tgz(?:[#?].*)?$")
 PUBLIC = ("https://registry.npmjs.org/", "https://registry.yarnpkg.com/")
+# Longer than any address the registry hands out.
+MAX_ADDRESS = 1000
 
 
 def declared(source: Source) -> Dict[str, str]:
@@ -24,6 +27,38 @@ def declared(source: Source) -> Dict[str, str]:
             if isinstance(entries, dict):
                 found.update({k: v for k, v in entries.items() if isinstance(v, str)})
     return found
+
+
+def inside(source: Source, spec: str) -> Optional[str]:
+    """The folder within the target that a path dependency names, if its path keeps within it."""
+    if spec.startswith("file:"):
+        spec = spec[5:]
+    elif not spec.startswith("."):
+        return None
+    spec = spec.replace("\\", "/")
+    if not spec or spec.startswith(("/", "~")) or ":" in spec or "$" in spec:
+        return None
+    folder = posixpath.dirname(source.path)
+    reached = posixpath.normpath(posixpath.join(folder, spec))
+    # Files taken out of a package or document are named after it; the path must not climb out of that.
+    outer = max((folder.rfind(mark) for mark in "!#"), default=-1)
+    held = folder[: outer + 1]
+    if reached == ".." or reached.startswith("../") or not reached.startswith(held):
+        return None
+    return reached
+
+
+def local(source: Source) -> List[Tuple[str, str, str]]:
+    """Name, spec and folder of each declared dependency whose path keeps within the target."""
+    found = ((name, spec, inside(source, spec)) for name, spec in declared(source).items() if REMOTE.match(spec))
+    return [item for item in found if item[2] is not None]
+
+
+def local_finding(source: Source, name: str, spec: str, read: bool) -> Finding:
+    offset = max(source.text.find('"%s"' % name), 0)
+    if read:
+        return finding(source, "LS401", "low", "Dependency is a folder inside the target", offset, "%s: %s" % (name, spec))
+    return finding(source, "LS401", "medium", "Dependency comes from outside the registry", offset, "%s: %s" % (name, spec))
 
 
 def redirects(source: Source) -> Dict[str, str]:
@@ -156,24 +191,31 @@ def _lockfile(source: Source) -> Iterator[Finding]:
             resolved = entry.get("resolved")
             if not isinstance(resolved, str) or entry.get("link"):
                 continue
-            offset = max(source.text.find(resolved), 0)
             if not resolved.startswith(PUBLIC):
-                foreign.append((offset, resolved))
+                foreign.append((resolved, resolved))
+                continue
+            if len(resolved) > MAX_ADDRESS:
+                foreign.append((resolved, resolved))
                 continue
             match = TARBALL.match(resolved)
             if match:
                 actual = match.group(1).replace("%2f", "/").replace("%2F", "/")
                 version = entry.get("version")
                 if actual != name or (isinstance(version, str) and version[:1].isdigit() and version.split("+")[0] != match.group(2).split("+")[0]):
-                    swapped.append((offset, "%s %s: %s" % (name, version, resolved)))
+                    swapped.append((resolved, "%s %s: %s" % (name, version, resolved)))
         if isinstance(data, dict) and isinstance(data.get("resolved"), str) and not data["resolved"].startswith(PUBLIC):
-            foreign.append((0, data["resolved"]))
+            foreign.append((data["resolved"], data["resolved"]))
     else:
-        foreign = [(m.start(), m.group(1)) for m in RESOLVED.finditer(source.text) if not m.group(1).startswith(PUBLIC)]
-    for offset, url in foreign[:5]:
-        yield finding(source, "LS402", "medium", "Lockfile downloads from outside the public registry", offset, url)
-    for offset, detail in swapped[:5]:
-        yield finding(source, "LS407", "high", "Lockfile entry downloads a different package or version", offset, detail)
+        foreign = [(m.start(), m.group(1)) for m in islice((m for m in RESOLVED.finditer(source.text) if not m.group(1).startswith(PUBLIC)), 5)]
+    for place, url in foreign[:5]:
+        yield finding(source, "LS402", "medium", "Lockfile downloads from outside the public registry", _offset(source, place), url)
+    for place, detail in swapped[:5]:
+        yield finding(source, "LS407", "high", "Lockfile entry downloads a different package or version", _offset(source, place), detail)
+
+
+def _offset(source: Source, place) -> int:
+    """`place` is an offset already, or an address to look up; only the findings shown are searched for."""
+    return place if isinstance(place, int) else max(source.text.find(place), 0)
 
 
 def analyze(source: Source) -> Iterator[Finding]:
@@ -182,6 +224,8 @@ def analyze(source: Source) -> Iterator[Finding]:
         yield finding(source, "LS403", "medium", "Override swaps a dependency for another package or origin", offset, "%s: %s" % (name, spec))
     yield from _other_ecosystems(source)
     remote = [(n, s) for n, s in declared(source).items() if REMOTE.match(s)]
+    # Those that may turn out to be folders of the target come last, so they crowd out no others.
+    remote.sort(key=lambda item: inside(source, item[1]) is not None)
     for name, spec in remote[:20]:
         if spec:
             offset = max(source.text.find('"%s"' % name), 0)

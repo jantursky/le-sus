@@ -2,7 +2,7 @@ import json
 import re
 from typing import Iterator, Optional, Pattern
 
-from ..model import Finding, Source, printable
+from ..model import FULL_TEXT, Finding, Source, printable
 
 CODE = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".py", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".rb", ".php", ".vbs", ".vba", ".hta")
 PROSE = (".md", ".mdx", ".txt", ".rst")
@@ -26,8 +26,11 @@ def load_json(text: str):
         return json.loads(text)
     except (ValueError, RecursionError):
         pass
-    # Unterminated strings and comments are consumed whole, which keeps this linear.
-    stripped = re.sub(r'("(?:\\.|[^"\\\n])*"?)|//[^\n]*|/\*(?:[^*]|\*(?!/))*(?:\*/)?', lambda m: m.group(1) or "", text)
+    # Only configurations are written that loosely, and they are small.
+    if len(text) > FULL_TEXT:
+        return None
+    # Unterminated strings and comments are consumed whole, and nothing repeats a group per character.
+    stripped = re.sub(r'("[^"\\\n]*(?:\\.[^"\\\n]*)*"?)|//[^\n]*|/\*[\s\S]*?(?:\*/|\Z)', lambda m: m.group(1) or "", text)
     stripped = re.sub(r",(\s*[}\]])", r"\1", stripped)
     try:
         return json.loads(stripped)

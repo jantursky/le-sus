@@ -13,9 +13,10 @@ import zlib
 from typing import Dict, Iterable, Iterator, List
 
 from . import formats
-from .model import Coverage, Finding, Source
+from .model import FULL_TEXT, LOCKFILES, Coverage, Finding, Source
 
-MAX_FILE = 2 * 1024 * 1024
+MAX_FILE = FULL_TEXT
+MAX_LOCKFILE = 20 * 1024 * 1024
 MAX_TOTAL = 200 * 1024 * 1024
 MAX_FILES = 20000
 MEDIA = (b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"wOFF", b"wOF2", b"\x00\x00\x01\x00", b"\x00\x01\x00\x00", b"OTTO", b"\x00\x00\x00\x01Bud1")
@@ -43,7 +44,14 @@ GIT_HEAD = re.compile(rb"^(?:ref: |[0-9a-f]{40})")
 
 def limit(name: str) -> int:
     """The largest file of this name that is read."""
-    return formats.MAX_BINARY if name.lower().endswith(formats.LARGE) else MAX_FILE
+    lower = name.lower()
+    if lower.endswith(formats.LARGE):
+        return formats.MAX_BINARY
+    return MAX_LOCKFILE if _lockfile(lower) else MAX_FILE
+
+
+def _lockfile(path: str) -> bool:
+    return path.lower().replace("\\", "/").rsplit("/", 1)[-1] in LOCKFILES
 
 
 def too_large(name: str) -> str:
@@ -235,13 +243,13 @@ def _decode(data: bytes, path: str, coverage: Coverage, notes: List[Finding]) ->
         yield from formats.inspect(found, data, path, coverage, notes)
         if own and (found in ("ooxml", "ole") or (found in ("pdf", "rtf") and b"\x00" in data)):
             return
-    if len(data) > MAX_FILE:
+    if len(data) > (MAX_LOCKFILE if _lockfile(path) else MAX_FILE):
         if own and found in ("pdf", "rtf"):
             coverage.skip("larger than 2 MiB, structure read but not the plain text", path, incomplete=found == "rtf")
         elif own and found == "image" and not DRESSED.search(data):
             coverage.skip("image or font, pixels not analyzed", path)
         else:
-            coverage.skip("larger than 2 MiB as text, not analyzed", path, incomplete=True)
+            coverage.skip("%s as text, not analyzed" % too_large(path if _lockfile(path) else ""), path, incomplete=True)
         return
     if (data.startswith(MEDIA) or (own and found == "image")) and not lower.endswith(TEXT) and DRESSED.search(data):
         notes.append(Finding("LS114", "medium", "Image or font file contains code", path))
@@ -262,6 +270,8 @@ def _decode(data: bytes, path: str, coverage: Coverage, notes: List[Finding]) ->
         # A picture without a single zero byte is still a picture.
         coverage.skip("image or font, pixels not analyzed", path)
         return
+    if len(data) > MAX_FILE and _lockfile(path):
+        coverage.skip("lockfile larger than 2 MiB, read for dependencies and credentials only", path)
     if not (own and found == "pdf"):
         coverage.analyzed += 1
     yield Source(path, _text(data, encoding))
@@ -427,9 +437,11 @@ class _Bounded:
         self.raw = raw
         # Bytes read since the last member; some Python versions read big headers in pieces.
         self.used = 0
+        # Raised only while the data of a lockfile is taken out; headers never get more.
+        self.most = MAX_READ
 
     def read(self, size: int = -1) -> bytes:
-        if size < 0 or self.used + size > MAX_READ:
+        if size < 0 or self.used + size > self.most:
             raise OSError("archive asks for too much at once")
         self.used += size
         return self.raw.read(size)
@@ -453,10 +465,13 @@ def _tar(target: str, coverage: Coverage, budget: Budget) -> Iterator[Source]:
             for item in archive:
                 stream.used = 0
                 if item.isfile():
+                    if _lockfile(item.name):
+                        stream.most = MAX_LOCKFILE + MAX_FILE
                     yield from _member(item.name, item.size, lambda: archive.extractfile(item), coverage, budget)
                 elif not item.isdir():
                     coverage.skip("link or special archive entry", item.name, incomplete=True)
                 stream.used = 0
+                stream.most = MAX_READ
             # tarfile stops quietly at a bad header; after a real end there is only padding.
             stream.seek(archive.offset)
             while True:

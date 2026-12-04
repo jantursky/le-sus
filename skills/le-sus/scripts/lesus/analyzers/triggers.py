@@ -7,6 +7,18 @@ from .common import finding, load_json, matches
 
 LIFECYCLE = ("preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare")
 RISKY = re.compile(r"curl|wget|https?://|\bnode\s+-e\b|\bpython3?\s+-c\b|base64|powershell|\|\s*(?:ba)?sh\b", re.I)
+ADDRESS = re.compile(r"https?://", re.I)
+# An address is set aside only in a script made of nothing but plain commands. Anything that can carry
+# text elsewhere or make a shell (sh or cmd.exe) read it differently rules that out for the whole script.
+UNCLEAR = re.compile(r"[\\$`^<>(){}%!]|[^\S \t\n]|[\x00-\x08\x0e-\x1f]|\balias\b")
+# Each alternative stops at the next quote or line end, so matching stays linear.
+TOKEN = re.compile(r"""(?P<quoted>"[^"'&|;#\n]*"|'[^"'&|;#\n]*')|(?P<comment>(?:(?<=[ \t\n])|\A)#[^\n]*)|(?P<end>&&|\|\||;|\n)|(?P<odd>["'&|])""")
+PRINTS = re.compile(r"[ \t]*(?:echo|printf(?![ \t]+-v))(?=[ \t]|\Z)")
+# Makefile settings under which a line is not simply handed to a shell on its own.
+REWRITES = re.compile(r"\bdefine\b|\.ONESHELL|\.RECIPEPREFIX|\bSHELL\b|\.SHELLFLAGS")
+# YAML ends lines in more ways than one.
+BREAK = re.compile("(\r\n|[\r\n\x85  ])")
+YAML_TOKEN = re.compile(r"""(?P<quoted>"[^"\\]*"|'[^']*')|(?P<comment>(?:(?<=[ \t])|\A)#.*)|(?P<odd>["'])""", re.S)
 FOLDER_OPEN = re.compile(r"[\"']runOn[\"'][ \t]*:[ \t]*[\"']folderOpen[\"']")
 GIT_COMMANDS = re.compile(
     r"^[ \t]*(?:\[[^\]\n]*\][ \t]*)?(?:fsmonitor|hooksPath|sshCommand|pager|askpass|editor|clean|smudge|process)[ \t]*="
@@ -35,6 +47,73 @@ DIRECT = {
     ".pnpmfile.cjs": "Runs during pnpm installs",
     "binding.gyp": "Triggers a native build on install",
 }
+
+
+def _blank(text: str, spans) -> str:
+    """`text` with the spans, in order and apart, replaced by as many spaces."""
+    parts, last = [], 0
+    for start, end in spans:
+        parts += (text[last:start], " " * (end - start))
+        last = end
+    parts.append(text[last:])
+    return "".join(parts)
+
+
+def fetchable(script: str) -> str:
+    """A shell script with the addresses blanked that are only printed or sit in a comment.
+
+    Unless every part is clearly one thing or another the script is returned as it is.
+    """
+    if not ADDRESS.search(script) or UNCLEAR.search(script):
+        return script
+    quiet, commands, start = [], [], 0
+    for token in TOKEN.finditer(script):
+        kind = token.lastgroup
+        if kind == "odd":
+            return script
+        if kind == "comment":
+            # cmd.exe knows no `#` and would run what follows one of these.
+            if any(mark in token.group(0) for mark in "&|;"):
+                return script
+            quiet.append(token.span())
+        elif kind == "end":
+            commands.append((start, token.start()))
+            start = token.end()
+    commands.append((start, len(script)))
+    for first, last in commands:
+        if PRINTS.match(script, first, last):
+            quiet += [found.span() for found in ADDRESS.finditer(script, first, last)]
+    return _blank(script, sorted(set(quiet)))
+
+
+def recipes(text: str) -> str:
+    """A Makefile with the addresses blanked that sit in a comment line or are only printed by a recipe line."""
+    if REWRITES.search(text):
+        return text
+    lines, continued = text.split("\n"), False
+    for number, line in enumerate(lines):
+        if not continued and not line.endswith("\\"):
+            if line.lstrip(" \t").startswith("#"):
+                lines[number] = " " * len(line)
+            elif line.startswith("\t"):
+                command = line.lstrip(" \t@+-")
+                lines[number] = line[: len(line) - len(command)] + fetchable(command)
+        continued = line.endswith("\\")
+    return "\n".join(lines)
+
+
+def uncommented(text: str) -> str:
+    """YAML with `#` comments blanked, up to the first quote that does not close on its own line."""
+    parts = BREAK.split(text)
+    for number in range(0, len(parts), 2):
+        spans = []
+        for token in YAML_TOKEN.finditer(parts[number]):
+            if token.lastgroup == "odd":
+                return "".join(parts)
+            if token.lastgroup == "comment":
+                spans.append(token.span())
+        parts[number] = _blank(parts[number], spans)
+    return "".join(parts)
 
 
 def is_task_file(source: Source) -> bool:
@@ -91,9 +170,11 @@ def analyze(source: Source) -> Iterator[Finding]:
     if source.name == ".yarnrc.yml":
         yield from matches(source, YARN_PATH, "LS310", "medium", "Yarn runs a file shipped with the project")
     if source.name in ("makefile", "gnumakefile") and RISKY.search(source.text):
-        yield from matches(source, RISKY, "LS311", "medium", "Makefile fetches or decodes something", limit=1)
+        runs = Source(source.path, recipes(source.text))
+        yield from matches(runs, RISKY, "LS311", "medium", "Makefile fetches or decodes something", limit=1)
     if "/.github/workflows/" in path:
-        yield from matches(source, PR_TARGET, "LS312", "medium", "Workflow runs with repository secrets on outside pull requests", limit=1)
+        said = Source(source.path, uncommented(source.text))
+        yield from matches(said, PR_TARGET, "LS312", "medium", "Workflow runs with repository secrets on outside pull requests", limit=1)
 
 
 def _startup(source: Source) -> Iterator[Finding]:
@@ -128,5 +209,5 @@ def _scripts(source: Source) -> Iterator[Finding]:
         command = scripts.get(name)
         if isinstance(command, str):
             offset = source.text.find('"%s"' % name)
-            severity = "high" if RISKY.search(command) else "medium"
+            severity = "high" if RISKY.search(fetchable(command)) else "medium"
             yield finding(source, "LS301", severity, "Script runs automatically on install (%s)" % name, max(offset, 0), command)

@@ -8,9 +8,9 @@ from .model import Source
 
 VERSION = re.compile(r"^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$")
 LOCAL_VERSION = "0.0.0-use.local"
-# An entry is a header at one indent followed by its more deeply indented lines.
-YARN_ENTRY = re.compile(r"^(\"?[^\s#][^\n]*):[ \t\r]*\n((?:[ \t]+[^\n]*\n?)+)", re.M)
-PNPM_ENTRY = re.compile(r"^  (?! )([^\n]+?):[ \t\r]*(?:\{\})?[ \t\r]*\n((?:(?:    [^\n]*)?\r?\n?)*)", re.M)
+LINE = re.compile(r"[^\n]*\n|[^\n]+\Z")
+# Longer than any entry header a package manager writes.
+MAX_HEADER = 2000
 PNPM_KEY = re.compile(r"^['\"]?/?(@[\w.-]+/[\w.-]+|[\w.-]+)[@/](\d+\.\d+\.\d+[\w.+-]*?)(?:[_(].*)?['\"]?$")
 FIELD = r"^[ \t]+%s:?[ \t]+\"?([^\"\s]+)"
 YARN_VERSION = re.compile(FIELD % "version", re.M)
@@ -30,10 +30,43 @@ def _origin(resolved) -> Optional[bool]:
     return isinstance(resolved, str) and resolved.startswith(PUBLIC)
 
 
+def _blocks(text: str, header, belongs) -> Iterator[Tuple[str, str]]:
+    """Header and body of each entry: a line `header` names, and the lines after it that `belongs` accepts.
+
+    Read line by line; a pattern over whole entries takes memory in proportion to the lines it repeats over.
+    """
+    name, body = None, []
+    for found in LINE.finditer(text):
+        line = found.group(0)
+        if name is not None and belongs(line):
+            body.append(line)
+            continue
+        if name is not None:
+            yield name, "".join(body)
+        name, body = header(line.rstrip("\r\n \t")), []
+    if name is not None:
+        yield name, "".join(body)
+
+
+def _yarn_header(line: str):
+    if len(line) > MAX_HEADER or not line.endswith(":") or line[:1] in ("", " ", "\t", "#"):
+        return None
+    return line[:-1]
+
+
+def _pnpm_header(line: str):
+    if line.endswith("{}"):
+        line = line[:-2].rstrip(" \t\r")
+    if len(line) > MAX_HEADER or not line.endswith(":") or not line.startswith("  ") or line[2:3] in ("", " "):
+        return None
+    return line[2:-1]
+
+
 def _yarn(text: str) -> Iterator[Entry]:
-    for match in YARN_ENTRY.finditer(text):
-        header = match.group(1).split(",")[0].strip().strip('"')
-        body = match.group(2)
+    for found, body in _blocks(text, _yarn_header, lambda line: line[:1] in (" ", "\t")):
+        if not body:
+            continue
+        header = found.split(",")[0].strip().strip('"')
         at = header.find("@", 1)
         if at < 0:
             continue
@@ -60,11 +93,10 @@ def _yarn(text: str) -> Iterator[Entry]:
 def _pnpm(text: str) -> Iterator[Entry]:
     # "snapshots:" repeats every package without saying where it came from.
     text = SNAPSHOTS.split(text, 1)[0]
-    for match in PNPM_ENTRY.finditer(text):
-        key = PNPM_KEY.match(match.group(1))
+    for found, body in _blocks(text, _pnpm_header, lambda line: line.startswith("    ") or not line.strip("\r\n")):
+        key = PNPM_KEY.match(found)
         if not key:
             continue
-        body = match.group(2)
         tarball = TARBALL_FIELD.search(body)
         origin = False if GIT_FIELD.search(body) else _origin(tarball.group(1) if tarball else None)
         yield key.group(1), key.group(2), origin

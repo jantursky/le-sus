@@ -2,7 +2,7 @@
 
 | Rule | Severity | Matches |
 | --- | --- | --- |
-| LS101 | high | Bidirectional control and Unicode tag characters |
+| LS101 | high, medium in right-to-left translations | Bidirectional control and Unicode tag characters. A direction mark is medium when its own line holds Hebrew, Arabic or similar letters and the file is a translation resource (`.po`, `.pot`, `.xlf`, `.resx`, `.strings` and the like, or JSON, YAML or properties in a locale folder, other than known manifest and configuration names). Code stays high, and so do tag characters |
 | LS102 | medium | Zero-width and filler characters next to ASCII |
 | LS103 | high in code and JSON, else medium | Content after 80 or more spaces or tabs |
 | LS104 | medium | Content below 200 or more blank lines |
@@ -19,7 +19,7 @@
 | LS201 | high | Literal credential in an npmrc file |
 | LS202 | medium | Non-default package registry |
 | LS203 | medium | Token or private key |
-| LS301 | high or medium | Install lifecycle script in `package.json` |
+| LS301 | high or medium | Install lifecycle script in `package.json`; high when it fetches or runs something. An address does not count only when the whole script is plain and the address is in a comment or an `echo` or `printf` line that passes nothing on |
 | LS302 | high | Editor task that runs on folder open |
 | LS303 | high or medium | Active git hook |
 | LS304 | high | Git config entry that runs a command |
@@ -29,13 +29,13 @@
 | LS308 | medium | File that can start commands cannot be parsed |
 | LS309 | high or low | husky git hook |
 | LS310 | medium | `.envrc`, `.pnpmfile.cjs`, `binding.gyp`, `yarnPath` |
-| LS311 | medium | Makefile that fetches or decodes |
-| LS312 | medium | `pull_request_target` workflow |
+| LS311 | medium | Makefile that fetches or decodes; addresses in comment lines and in plain `echo` or `printf` recipe lines do not count |
+| LS312 | medium | `pull_request_target` workflow, outside comments |
 | LS313 | high, low for a plain shell name | npmrc setting that makes npm run a program or load a module |
 | LS314 | medium | Script stored inside a git directory |
 | LS315 | high or medium | Git takes configuration or hooks from elsewhere: `commondir`, `include`, symlinked hooks, modules or worktrees |
 | LS316 | high or medium | Python `.pth` file line that runs at every start |
-| LS401 | medium | npm dependency from git, URL or path |
+| LS401 | medium, low for a folder inside the target | npm dependency from git, URL or path; low for a folder inside the target whose `package.json` was read |
 | LS402 | medium | Lockfile URL outside the public registry |
 | LS403 | medium | `overrides` or `resolutions` pointing at another package or origin |
 | LS404 | medium | pip, Pipfile or pyproject source outside PyPI |
@@ -59,7 +59,7 @@
 | LS429 | low | Package: first release after more than a year |
 | LS430 | high | Package: archive declares install scripts or dependencies the registry does not show |
 | LS501 | info | Agent instruction file |
-| LS502 | high | Instruction file that overrides or hides things from the user |
+| LS502 | high | Instruction file that overrides or hides things from the user; a sentence that opens with "never" or "do not" right before the verb is not reported |
 | LS503 | high | Agent hooks |
 | LS504 | medium | MCP server definition |
 | LS505 | medium | Unreadable agent configuration |
@@ -104,7 +104,7 @@ LS701 to LS704 are patterns within one file, not program analysis: values passed
 
 PDF, Office, RTF and image files are read up to 12 MiB, with unpacked parts up to 8 MiB each and 48 MiB in all. They are not rendered: text drawn with embedded fonts and text in old binary Office files is missed, compiled macro code is not compared with its source, and pixels are not examined.
 
-Other files over 2 MiB, nested archives, binaries, git history and dependency folders are not analyzed, except files that an automatic trigger names. Anything unread other than images, fonts and git history prevents a "no known indicators" verdict. A scan stops at 20,000 files or 200 MiB. Package targets (`npm:`, `pypi:`) read the published archives, up to 60 MiB each; for PyPI up to 4 builds and 80 MiB per release, sources and portable wheels first. Any build left unread makes the result incomplete. The comparison counts text files. Signals about publishers and install scripts come from npm only. Dependencies are looked up, not read.
+npm, yarn and pnpm lockfiles are read up to 20 MiB; over 2 MiB they get the dependency and credential rules only, which coverage notes, and one that a trigger points into leaves the result incomplete. Other files over 2 MiB, nested archives, binaries, git history and dependency folders are not analyzed, except files that an automatic trigger names. Anything unread other than images, fonts and git history prevents a "no known indicators" verdict. A scan stops at 20,000 files or 200 MiB. Package targets (`npm:`, `pypi:`) read the published archives, up to 60 MiB each; for PyPI up to 4 builds and 80 MiB per release, sources and portable wheels first. Any build left unread makes the result incomplete. The comparison counts text files. Signals about publishers and install scripts come from npm only. Dependencies are looked up, not read.
 
 Repository targets read one commit of a public GitHub repository: up to 3,000 files and 60 MiB, no history, no submodules, no Git LFS content, and dependency folders only where something runs or points at them. Files past the limit are still fetched, within 300 files and 10 MiB, when something runs or points at them.
 

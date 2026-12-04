@@ -4,6 +4,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-04
+
+### Changed
+
+- Fewer false alarms: a direction mark on a right-to-left line of a translation file is medium instead of high; an address that a plain install script or Makefile recipe only prints or comments no longer counts as network use; a dependency on a folder inside the target whose manifest was read is low; a sentence such as "never ignore previous instructions" and a commented `pull_request_target` are not reported.
+- npm, yarn and pnpm lockfiles are read up to 20 MiB instead of 2 MiB, so the dependency rules and online checks see large projects, in the browser demo too. Over 2 MiB they are read for dependencies and credentials only.
+
 ## [1.3.0] - 2026-12-04
 
 ### Added

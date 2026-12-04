@@ -5,7 +5,17 @@ from typing import Iterator
 from ..model import Finding, Source
 from .common import CODE, PROSE, finding, matches
 
-REORDERING = re.compile("[\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]+")
+REORDERING = re.compile("[\u202a-\u202e\u2066-\u2069]+")
+# Tag characters spell out text nobody sees; no writing direction explains them.
+TAGS = re.compile("[\U000e0000-\U000e007f]+")
+# Translations into right-to-left languages need direction marks. A mark is taken for one of those only
+# in a file named or placed like a translation, on a line that really holds such letters.
+RESOURCES = (".po", ".pot", ".xlf", ".xliff", ".arb", ".strings", ".resx", ".ftl")
+LOCALIZED = re.compile(r"(?:^|/)(?:locales?|i18n|lang|langs|translations?)/", re.I)
+RESOURCE_DATA = (".json", ".yml", ".yaml", ".properties")
+# Files with these names configure tools wherever they lie.
+NOT_RESOURCES = re.compile(r"^(?:\.|gradle|docker-compose|compose\.|action\.|package|composer|manifest|tsconfig|settings|tasks|hooks|mcp|devcontainer|npm-shrinkwrap|pnpm-)")
+RIGHT_TO_LEFT = re.compile("[\u05d0-\u05ea\u0620-\u064a\u0671-\u06d3\u0712-\u072f\u0780-\u07a5]")
 # Zero-width characters are ordinary inside emoji and non-Latin scripts, so only
 # runs that touch ASCII are flagged.
 INVISIBLE = re.compile("[\u200b-\u200f\u2060-\u2064\ufeff\u3164\uffa0]+")
@@ -93,6 +103,32 @@ def _homoglyphs(source: Source) -> Iterator[Finding]:
                     return
 
 
+def _translation(source: Source) -> bool:
+    if source.code_name.endswith(CODE) or NOT_RESOURCES.match(source.name) or any(p.startswith(".") or p.lower() == "gradle" for p in source.path.split("/")[:-1]):
+        return False
+    return source.name.endswith(RESOURCES) or (source.name.endswith(RESOURCE_DATA) and bool(LOCALIZED.search(source.path)))
+
+
+def _reordering(source: Source) -> Iterator[Finding]:
+    translated = _translation(source)
+    found = {"high": 0, "medium": 0}
+    checked = (-1, "high")  # the end of the line judged last, and the judgement
+    for match in REORDERING.finditer(source.text):
+        severity = "high"
+        if translated:
+            if match.start() > checked[0]:
+                start = source.text.rfind("\n", 0, match.start()) + 1
+                end = source.text.find("\n", match.start())
+                end = len(source.text) if end < 0 else end
+                checked = (end, "medium" if RIGHT_TO_LEFT.search(source.text, start, end) else "high")
+            severity = checked[1]
+        if found[severity] < 3:
+            found[severity] += 1
+            yield finding(source, "LS101", severity, "Characters that reorder or hide text", match.start(), match.group(0))
+        if found["high"] == 3 and (found["medium"] == 3 or not translated):
+            return
+
+
 def analyze(source: Source) -> Iterator[Finding]:
     is_code = source.code_name.endswith(CODE)
     body = source.text[1:] if source.text.startswith("\ufeff") else source.text
@@ -100,7 +136,8 @@ def analyze(source: Source) -> Iterator[Finding]:
     hidden = not body.isascii()
     if hidden:
         unflagged = Source(source.path, FLAGS.sub(lambda m: " " * len(m.group(0)), body))
-        yield from matches(unflagged, REORDERING, "LS101", "high", "Characters that reorder or hide text")
+        yield from matches(unflagged, TAGS, "LS101", "high", "Characters that reorder or hide text")
+        yield from _reordering(unflagged)
         yield from _invisible(shifted)
     runs_itself = is_code or source.name.endswith(".json")
     carrier = "high" if runs_itself else "medium"
