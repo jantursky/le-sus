@@ -31,6 +31,45 @@ Then ask your agent:
 
 > Use le-sus on `./take-home-task` before I install it.
 
+### Claude Code plugin
+
+Installs the skill together with a local MCP server. Needs `python3` on your `PATH`.
+
+```sh
+claude plugin marketplace add jantursky/le-sus
+claude plugin install le-sus@le-sus
+```
+
+### MCP server
+
+`le_sus_mcp.py` is a local stdio server with one read-only tool, `investigate`. Use the absolute path of your clone.
+
+Claude Desktop, in `claude_desktop_config.json` (Settings > Developer > Edit Config):
+
+```json
+{
+  "mcpServers": {
+    "le-sus": { "command": "python3", "args": ["-I", "/path/to/le-sus/skills/le-sus/scripts/le_sus_mcp.py"] }
+  }
+}
+```
+
+Codex CLI, which shares its MCP settings with the ChatGPT desktop app:
+
+```sh
+codex mcp add le-sus -- python3 -I /path/to/le-sus/skills/le-sus/scripts/le_sus_mcp.py
+```
+
+### Skill upload on claude.ai
+
+Zip the skill folder and upload it under Customize > Skills. The scanner then runs in Claude's sandbox on files you attach.
+
+```sh
+cd skills && zip -r ../le-sus.zip le-sus
+```
+
+ChatGPT on the web and claude.ai connectors accept only remote servers, which Le Sus does not provide.
+
 ## Command line
 
 The scanner also works without an agent. It needs Python 3.9 or newer and nothing else.

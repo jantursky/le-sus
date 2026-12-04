@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ### Added
 
+- Claude Code plugin with its own marketplace, and a local MCP server with an `investigate` tool.
 - Detection of fetched content reaching code execution, data theft and persistence.
 - More download-and-run variants.
 - Dependency redirection in npm overrides, Python, Cargo, Maven and Gradle projects.

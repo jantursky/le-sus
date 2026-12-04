@@ -27,6 +27,8 @@ These hold for the whole investigation.
 
 ### 1. Scan
 
+If an `investigate` tool from the le-sus MCP server is available, call it with the target's absolute path. Otherwise run the script.
+
 Run from outside the target, with `-I` so Python cannot import files planted there. `<skill>` is the folder containing this file.
 
 ```sh

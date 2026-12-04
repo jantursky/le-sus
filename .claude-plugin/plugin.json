@@ -1,0 +1,16 @@
+{
+  "name": "le-sus",
+  "version": "1.0.0",
+  "description": "Investigate an untrusted repository, folder, file or archive without running or installing anything.",
+  "author": { "name": "Jan Tursky" },
+  "homepage": "https://github.com/jantursky/le-sus",
+  "repository": "https://github.com/jantursky/le-sus",
+  "license": "MIT",
+  "keywords": ["security", "audit", "malware", "supply-chain"],
+  "mcpServers": {
+    "le-sus": {
+      "command": "python3",
+      "args": ["-I", "${CLAUDE_PLUGIN_ROOT}/skills/le-sus/scripts/le_sus_mcp.py"]
+    }
+  }
+}

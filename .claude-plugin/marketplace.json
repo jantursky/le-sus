@@ -1,0 +1,12 @@
+{
+  "name": "le-sus",
+  "description": "Le Sus, a static repository auditor.",
+  "owner": { "name": "Jan Tursky" },
+  "plugins": [
+    {
+      "name": "le-sus",
+      "source": "./",
+      "description": "Investigate an untrusted repository, folder, file or archive without running or installing anything."
+    }
+  ]
+}
