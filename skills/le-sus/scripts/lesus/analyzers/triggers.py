@@ -92,13 +92,15 @@ def recipes(text: str) -> str:
         return text
     lines, continued = text.split("\n"), False
     for number, line in enumerate(lines):
-        if not continued and not line.endswith("\\"):
-            if line.lstrip(" \t").startswith("#"):
-                lines[number] = " " * len(line)
-            elif line.startswith("\t"):
-                command = line.lstrip(" \t@+-")
-                lines[number] = line[: len(line) - len(command)] + fetchable(command)
-        continued = line.endswith("\\")
+        body = line[:-1] if line.endswith("\r") else line  # a checkout on Windows ends lines with both
+        tail = line[len(body) :]
+        if not continued and not body.endswith("\\"):
+            if body.lstrip(" \t").startswith("#"):
+                lines[number] = " " * len(body) + tail
+            elif body.startswith("\t"):
+                command = body.lstrip(" \t@+-")
+                lines[number] = body[: len(body) - len(command)] + fetchable(command) + tail
+        continued = body.endswith("\\")
     return "\n".join(lines)
 
 

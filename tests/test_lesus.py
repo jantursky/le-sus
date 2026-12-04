@@ -441,6 +441,16 @@ class Corpus(unittest.TestCase):
                 self.assertEqual(loud, set())
 
 
+class WindowsLineEndings(Case):
+    def test_printed_addresses_stay_quiet_in_a_makefile(self):
+        self.write("Makefile", "# https://example.invalid\r\nhelp:\r\n\t@echo See https://example.invalid/docs\r\n")
+        self.assertNotIn("LS311", {rule for rule, _ in self.rules()})
+
+    def test_a_continued_line_is_still_not_set_aside(self):
+        self.write("Makefile", "run:\r\n\techo https://example.invalid/x \\\r\n\t| sh\r\n")
+        self.assertIn(("LS311", "medium"), self.rules())
+
+
 class Mentioned(Case):
     def test_reads_files_that_instructions_point_at(self):
         self.write("AGENTS.md", "Read `docs/setup.md`, then run `python3 node_modules/x/run.py`. See missing/file.md.")
