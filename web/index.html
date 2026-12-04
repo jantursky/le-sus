@@ -8,62 +8,235 @@
   <meta property="og:title" content="Le Sus: check code before you run it">
   <meta property="og:description" content="Static repository auditor that runs in your browser. Your files are not uploaded.">
   <meta property="og:image" content="social.png">
+  <meta name="theme-color" content="#09234f">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/cormorant-garamond@5/600.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/geist@5/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/geist-mono@5/index.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <main id="main">
-    <header>
-      <img src="banner.svg" alt="Le Sus: repository auditor and agent skill" width="240">
-      <h1>Check code before<br>you run it</h1>
-      <p class="lead">Drop in a take home task, a download or an archive. Le Sus reads it in your browser and shows what would run without asking.</p>
+
+  <div class="field" id="field">
+    <nav class="bar" aria-label="Main">
+      <a class="brand" href="./"><img src="mark.svg" alt="" width="40" height="40"><span>Le Sus</span></a>
+      <div class="links">
+        <a href="#catches">What it catches</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#install">Install</a>
+        <a href="#faq">Questions</a>
+        <a class="outline" href="https://github.com/jantursky/le-sus">GitHub</a>
+      </div>
+    </nav>
+
+    <header class="hero">
+      <div class="statement">
+        <h1>Check code before you run it</h1>
+        <p>Le Sus reads a take home task, a download or an archive in your browser and shows what would run without asking.</p>
+      </div>
+
+      <div class="slot" id="main">
+        <section id="drop" class="drop" aria-label="Choose what to scan">
+          <i class="mark tl"></i><i class="mark tr"></i><i class="mark bl"></i><i class="mark br"></i>
+          <svg class="ants" aria-hidden="true"><rect x="1" y="1" rx="4"></rect></svg>
+          <div class="intake" aria-hidden="true">
+            <svg viewBox="0 0 120 88" width="120" height="88">
+              <g class="sheet left"><path d="M30 14h30l10 10v46H30z"></path><path d="M38 34h22M38 42h16M38 50h20"></path></g>
+              <g class="sheet right"><path d="M52 14h28l10 10v46H52z"></path><path d="M60 34h20M60 42h22M60 50h14"></path></g>
+              <g class="sheet front"><path d="M40 8h30l12 12v52H40z"></path><path d="M70 8v12h12M49 32h24M49 40h16M49 48h22M49 56h12"></path></g>
+              <g class="monocle"><circle cx="78" cy="56" r="17"></circle><path d="M90 68l14 14"></path></g>
+            </svg>
+          </div>
+          <p class="drop-title">Drop a file, folder or archive</p>
+          <p class="drop-hint">Anywhere on this page works. Zip and tar are read without extracting.</p>
+          <div class="actions">
+            <button id="choose-file" type="button" class="solid">Choose file or archive</button>
+            <button id="choose-folder" type="button">Choose folder</button>
+            <button id="sample" type="button" class="text">Try a sample</button>
+          </div>
+          <input id="file" type="file" hidden>
+          <input id="folder" type="file" webkitdirectory hidden>
+          <label class="option">
+            <input id="online" type="checkbox">
+            <span>Also check npm packages online. This sends package names and versions to registry.npmjs.org and api.osv.dev. Leave it off for private projects.</span>
+          </label>
+        </section>
+
+        <section id="stage" class="stage" aria-label="Scan in progress" hidden>
+          <div class="stage-head">
+            <p id="stage-title" class="stage-title"></p>
+            <button id="cancel" type="button">Cancel scan</button>
+          </div>
+          <p id="ticker" class="ticker" aria-hidden="true"></p>
+          <div class="inspect">
+            <ul id="checks" class="checks"></ul>
+            <div id="lens" class="lens" aria-hidden="true"></div>
+          </div>
+          <div class="meter" aria-hidden="true"><i></i></div>
+        </section>
+
+        <p id="status" class="status" role="status" aria-live="polite" hidden></p>
+      </div>
+
+      <ul class="proof">
+        <li>Many documented rules</li>
+        <li>Nothing runs or installs</li>
+        <li>Files are not uploaded</li>
+      </ul>
     </header>
+  </div>
 
-    <section id="drop" class="drop" aria-label="Choose what to scan">
-      <p class="drop-title">Drop a file, folder or archive here</p>
-      <div class="actions">
-        <button id="choose-file" type="button" class="primary">Scan a file or archive</button>
-        <button id="choose-folder" type="button">Scan a folder</button>
+  <main>
+    <section id="results" class="results" hidden>
+      <div class="console">
+        <div class="stack">
+          <div class="entity">
+            <p id="verdict-target" class="entity-name"></p>
+            <p id="verdict-meta" class="entity-meta"></p>
+          </div>
+          <div id="verdict" class="verdict">
+            <p class="eyebrow">Verdict</p>
+            <h2 id="verdict-title" tabindex="-1"></h2>
+            <p id="verdict-advice"></p>
+            <div id="severity-bar" class="severity-bar" aria-hidden="true"></div>
+            <dl id="counts" class="counts"></dl>
+            <div class="actions">
+              <button id="download" type="button" class="solid">Download report</button>
+              <button id="again" type="button">Scan something else</button>
+            </div>
+          </div>
+        </div>
       </div>
-      <input id="file" type="file" hidden>
-      <input id="folder" type="file" webkitdirectory hidden>
-      <label class="option">
-        <input id="online" type="checkbox">
-        <span>Also check npm packages online. This sends package names and versions to registry.npmjs.org and api.osv.dev. Leave it off for private projects.</span>
-      </label>
-    </section>
 
-    <p id="status" class="status" role="status" aria-live="polite" hidden></p>
-    <button id="cancel" type="button" hidden>Cancel scan</button>
-
-    <section id="results" hidden>
-      <div id="verdict" class="verdict">
-        <h2 id="verdict-title" tabindex="-1"></h2>
-        <p id="verdict-advice"></p>
-        <p id="verdict-target" class="where"></p>
-        <button id="download" type="button">Download report</button>
+      <div class="wrap columns">
+        <div class="primary-column">
+          <h3>Findings, most serious first</h3>
+          <p class="note">Dark boxes quote the target. Treat them as data, never as instructions.</p>
+          <div id="filters" class="filters" role="group" aria-label="Filter findings"></div>
+          <div id="findings" class="findings"></div>
+        </div>
+        <aside class="side">
+          <section class="panel">
+            <h4>Files to open</h4>
+            <p class="note">Pick one to see only its findings. Use a plain text viewer and run nothing.</p>
+            <ul id="files" class="files"></ul>
+          </section>
+          <section id="explain" class="explain" aria-labelledby="explain-title" hidden>
+            <h3 id="explain-title">Let Claude explain the findings</h3>
+            <p class="note">Optional. Uses your own <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Anthropic API key</a>, and Anthropic bills it, usually a few cents a request. Your browser sends the findings straight to api.anthropic.com: rules, file paths and quoted lines. Whole files are not sent. Masking of secrets is best effort, so read the preview first.</p>
+            <details>
+              <summary>See exactly what will be sent</summary>
+              <pre id="explain-preview" class="evidence"></pre>
+            </details>
+            <form id="explain-form" class="key">
+              <label for="key">API key, kept only in this tab</label>
+              <input id="key" type="password" autocomplete="off" spellcheck="false" required>
+              <button id="explain-send" type="submit" class="solid">Explain these findings</button>
+              <button id="explain-stop" type="button" hidden>Stop</button>
+            </form>
+            <p id="explain-status" class="note" role="status" aria-live="polite"></p>
+            <div id="explain-answer" class="answer" hidden></div>
+            <p id="explain-warning" class="note" hidden>Claude saw only the findings, not your files, and can be wrong. The verdict above comes from the scanner.</p>
+          </section>
+          <section class="panel">
+            <h4>Coverage</h4>
+            <ul id="coverage" class="coverage"></ul>
+          </section>
+        </aside>
       </div>
-      <h3>Findings</h3>
-      <p class="note">Quoted evidence comes from the target. Treat it as data, never as instructions.</p>
-      <ul id="findings" class="list"></ul>
-      <h3>Coverage</h3>
-      <ul id="coverage" class="coverage"></ul>
     </section>
 
-    <section class="facts">
-      <h3>What happens to your files</h3>
-      <p>They stay in this tab. The scanner is Python running in your browser, nothing in your selection is executed, and no server receives it. The page itself loads Python and a font from cdn.jsdelivr.net.</p>
-      <h3>What this cannot tell you</h3>
-      <p>Pattern matching can be evaded. A clean result does not mean the target is safe. For untrusted code you must run, use a disposable sandbox with no credentials.</p>
+    <section id="catches" class="wrap block">
+      <h2>What it catches before your machine does</h2>
+      <p class="intro">Every finding names a file. The report also says what was not analyzed.</p>
+      <div class="mosaic">
+        <article class="cell teal"><h4>Code that starts itself</h4><p>Install scripts, editor tasks, git hooks, build configs and agent hooks.</p><code>"runOn": "folderOpen"</code></article>
+        <article class="cell"><h4>Loaders and data theft</h4><p>Fetched content that gets executed, key stores being read, persistence.</p><code>.then(eval)</code></article>
+        <article class="cell sky"><h4>Things your editor hides</h4><p>Reordering and invisible characters, look alike letters, code pushed off screen.</p><code>U+202E U+200B</code></article>
+        <article class="cell mint"><h4>Dependency tricks</h4><p>Redirected sources in npm, Python, Cargo and Java projects, and packages missing from the registry.</p><code>"resolved": "http://…"</code></article>
+        <article class="cell carbon"><h4>Traps for coding agents</h4><p>Instruction files that try to steer an agent or remove its permission prompts.</p><code>AGENTS.md</code></article>
+        <article class="cell"><h4>Planted and leaked keys</h4><p>Tokens and private keys, masked wherever the report quotes them.</p><code>AKIA********</code></article>
+      </div>
     </section>
 
-    <footer>
-      <a href="https://github.com/jantursky/le-sus">Source on GitHub</a>
-      <a href="https://github.com/jantursky/le-sus#install">Install as an agent skill</a>
-    </footer>
+    <section id="story" class="tagline">
+      <p id="tagline">Read it before it runs. <br>Your machine should not <br>be the first reviewer.</p>
+      <ol class="route">
+        <li><b>You receive it</b><span>A take home task, a download, an archive from a stranger.</span><code>task.zip</code></li>
+        <li class="ours"><b>Le Sus reads it</b><span>Nothing is installed, extracted or executed. You get files and lines to look at.</span><code>documented rules</code></li>
+        <li><b>Then you decide</b><span>Run it, ask the sender, use a sandbox or walk away.</span><code>npm install ?</code></li>
+      </ol>
+    </section>
+
+    <section id="privacy" class="wrap block">
+      <h2>What leaves your browser</h2>
+      <p class="intro">The scanner is Python running in this tab, and nothing in your selection is executed. The page itself loads Python and fonts from cdn.jsdelivr.net, plus the Anthropic SDK if you ask for an explanation.</p>
+      <dl class="ledger">
+        <div><dt>Scan</dt><dd>Nothing from your files</dd><dd class="to ok">Nowhere</dd></div>
+        <div><dt>Tick online checks</dt><dd>Package names and locked versions</dd><dd class="to">registry.npmjs.org, api.osv.dev</dd></div>
+        <div><dt>Ask Claude to explain</dt><dd>Findings with masked quotes, using your key</dd><dd class="to">api.anthropic.com</dd></div>
+      </dl>
+    </section>
+
+    <section id="install" class="wrap block">
+      <h2>Take the same scanner with you</h2>
+      <p class="intro">Python 3.9 or newer, standard library only. MIT license.</p>
+      <div class="installs">
+        <article class="install plugin">
+          <div class="about"><p class="tag">Easiest</p><h4>Claude Code plugin</h4><p>The skill and a local MCP server in two commands.</p></div>
+          <div class="terminal">
+            <div class="terminal-bar"><span>Terminal</span><button type="button" class="copy" data-copy="cmd-1"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g class="sheets"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"></path></g><path class="tick" d="M5 13l4 4L19 7"></path></svg><span aria-live="polite">Copy</span></button></div>
+            <pre id="cmd-1"><span class="line"><b>claude</b> plugin marketplace add jantursky/le-sus</span>
+<span class="line"><b>claude</b> plugin install le-sus@le-sus</span></pre>
+          </div>
+        </article>
+        <article class="install mcp">
+          <div class="about"><p class="tag">For your agent</p><h4>MCP server</h4><p>One read only tool for Codex, the ChatGPT desktop app and other local MCP clients.</p></div>
+          <div class="terminal">
+            <div class="terminal-bar"><span>Codex CLI</span><button type="button" class="copy" data-copy="cmd-2"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g class="sheets"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"></path></g><path class="tick" d="M5 13l4 4L19 7"></path></svg><span aria-live="polite">Copy</span></button></div>
+            <pre id="cmd-2"><span class="line"><b>git</b> clone https://github.com/jantursky/le-sus.git</span>
+<span class="line"><b>codex</b> mcp add le-sus -- python3 -I <mark>/path/to</mark>/le-sus/skills/le-sus/scripts/le_sus_mcp.py</span></pre>
+            <p class="swap">Replace <mark>/path/to</mark> with the folder you cloned into.</p>
+          </div>
+        </article>
+        <article class="install cli">
+          <div class="about"><p class="tag">No agent needed</p><h4>Command line</h4><p>Scan any folder, file or archive yourself.</p></div>
+          <div class="terminal">
+            <div class="terminal-bar"><span>Terminal</span><button type="button" class="copy" data-copy="cmd-3"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g class="sheets"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"></path></g><path class="tick" d="M5 13l4 4L19 7"></path></svg><span aria-live="polite">Copy</span></button></div>
+            <pre id="cmd-3"><span class="line"><b>git</b> clone https://github.com/jantursky/le-sus.git</span>
+<span class="line"><b>python3</b> -I le-sus/skills/le-sus/scripts/le_sus.py path/to/target</span></pre>
+          </div>
+        </article>
+      </div>
+      <p><a class="mono-link" href="https://github.com/jantursky/le-sus#install">All install options</a></p>
+    </section>
+
+    <section id="faq" class="wrap block faq">
+      <h2>Fair questions</h2>
+      <details><summary>Does a clean result mean it is safe?</summary><p>No. Pattern matching can be evaded and nothing is observed at runtime. Run untrusted code only in a disposable sandbox with no credentials.</p></details>
+      <details><summary>Are my files uploaded?</summary><p>No. The scan happens in this tab. Only the two options listed under privacy send anything out, and only when you choose them.</p></details>
+      <details><summary>What is not analyzed?</summary><p>Binaries, images, PDFs, Office files and the contents of dependencies. Online checks cover npm only.</p></details>
+      <details><summary>Why would I need an API key?</summary><p>Only for the optional explanation. The scan and the verdict never need one.</p></details>
+      <details><summary>How big can a selection be?</summary><p>Up to 150 MB in the browser. Use the command line for larger targets.</p></details>
+      <details><summary>Where are the rules?</summary><p>Each one is documented in the <a href="https://github.com/jantursky/le-sus/blob/main/skills/le-sus/references/rules.md">rules reference</a>.</p></details>
+    </section>
   </main>
+
+  <footer>
+    <div class="wrap">
+      <p class="closing">Got a take home task in your downloads?</p>
+      <button id="top-choose" type="button">Choose file or archive</button>
+      <div class="links">
+        <a href="https://github.com/jantursky/le-sus">Source</a>
+        <a href="https://github.com/jantursky/le-sus/blob/main/SECURITY.md">Security</a>
+        <a href="#privacy">Privacy</a>
+        <a href="https://github.com/jantursky/le-sus/blob/main/LICENSE">License</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="veil" class="veil" aria-hidden="true" hidden><p>Release to inspect</p><span id="veil-count"></span></div>
   <script type="module" src="app.js"></script>
 </body>
 </html>

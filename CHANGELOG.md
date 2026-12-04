@@ -4,6 +4,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ## [Unreleased]
 
+### Added
+
+- Browser demo: an optional explanation of the findings by Claude, using your own Anthropic API key, with a preview of exactly what is sent.
+- Browser demo: a sample to try, drop anywhere on the page, filters by kind of finding and severity counts.
+
+### Changed
+
+- Browser demo: new design with the intake in the middle of the screen and an animated scan.
+- Browser demo: animated backdrop and entrance motion, a report grouped by seriousness with a list of files to open, and higher text contrast.
+- Browser demo: copy buttons for install commands, smooth opening and closing, marked words in quoted evidence and a richer closing statement.
+
 ## [1.1.0] - 2026-12-04
 
 ### Added

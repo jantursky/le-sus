@@ -11,8 +11,8 @@ import zipfile
 WEB = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(WEB)
 SCRIPTS = os.path.join(ROOT, "skills", "le-sus", "scripts")
-PAGES = ("index.html", "style.css", "app.js", "worker.js")
-ASSETS = {"icon.svg": "icon.svg", "banner.svg": "banner.svg", "social-preview-light.png": "social.png"}
+PAGES = ("index.html", "style.css", "app.js", "worker.js", "explain.js", "field.js", "motion.js")
+ASSETS = {"icon.svg": "icon.svg", "mark.svg": "mark.svg", "banner.svg": "banner.svg", "social-preview-light.png": "social.png"}
 
 
 def build(out):

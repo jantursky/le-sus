@@ -95,11 +95,13 @@ python3 -I skills/le-sus/scripts/le_sus.py project.zip --online --format json
 
 `web/` is a static page that runs the same scanner in the browser with [Pyodide](https://pyodide.org/). Files are not uploaded.
 
+Optionally, Claude explains the findings. This needs your own Anthropic API key, which stays in the tab. The browser sends the findings (rules, file paths, quoted lines with common secret shapes masked) straight to `api.anthropic.com`, and the page shows that data before you send it.
+
 ```sh
 python3 web/build.py --serve
 ```
 
-`vercel.json` builds it into `web/dist` and sets a content security policy. The page loads Pyodide and a font from `cdn.jsdelivr.net`, and takes selections up to 150 MB.
+`vercel.json` builds it into `web/dist` and sets a content security policy. The page loads Pyodide, fonts and, only for an explanation, the Anthropic SDK from `cdn.jsdelivr.net`. It takes selections up to 150 MB.
 
 ## How it works
 

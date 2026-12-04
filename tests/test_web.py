@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import sys
 import tempfile
 import types
@@ -63,6 +64,31 @@ class Build(unittest.TestCase):
                 names = set(archive.namelist())
             self.assertLessEqual({"bridge.py", "lesus/cli.py", "lesus/analyzers/text.py"}, {n.replace(os.sep, "/") for n in names})
         self.assertEqual(build.headers()[0][0], "Content-Security-Policy")
+
+    def test_every_control_on_the_page_is_wired_up(self):
+        with open(os.path.join(WEB, "index.html"), encoding="utf-8") as handle:
+            page = handle.read()
+        with open(os.path.join(WEB, "app.js"), encoding="utf-8") as handle:
+            script = handle.read()
+        controls = re.findall(r'<(?:button|input|form)\b[^>]*?\bid="([\w-]+)"', page)
+        self.assertIn("choose-file", controls)
+        # The key and the online switch are read, the submit button belongs to its form.
+        for name in set(controls) - {"explain-send"}:
+            self.assertRegex(script, r'"%s"' % name, name)
+
+    def test_every_script_the_page_imports_is_built_and_allowed(self):
+        sources = {}
+        for name in build.PAGES:
+            with open(os.path.join(WEB, name), encoding="utf-8") as handle:
+                sources[name] = handle.read()
+        imported = {m for text in sources.values() for m in re.findall(r'from "\./([\w.]+)"', text)}
+        self.assertLessEqual(imported, set(build.PAGES))
+        policy = dict(build.headers())["Content-Security-Policy"]
+        self.assertIn("https://api.anthropic.com", policy)
+        # The key must not be stored, and nothing from the answer may become markup.
+        for text in sources.values():
+            self.assertNotRegex(text, r"localStorage|sessionStorage|document\.cookie|innerHTML")
+        self.assertRegex(sources["explain.js"], r"@anthropic-ai/sdk@\d+\.\d+\.\d+/")
 
 
 if __name__ == "__main__":
