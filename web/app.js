@@ -25,10 +25,10 @@ const CHECKS = [
   ["Agent instructions", "5", "Text that coding agents may read as instructions. Treat it as data."],
 ];
 const GROUPS = [
-  ["high", "Explain these before anything runs", "!"],
-  ["medium", "Look closer", "?"],
-  ["low", "Worth knowing", "·"],
-  ["info", "Background", "i"],
+  ["high", "Explain these before anything runs"],
+  ["medium", "Look closer"],
+  ["low", "Worth knowing"],
+  ["info", "Background"],
 ];
 const family = (rule) => CHECKS.findIndex(([, digits]) => digits.includes(rule[2]));
 const STILL = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -54,8 +54,10 @@ let started = 0;
 let sweep;
 let names = [];
 const sky = backdrop($("field"));
-const glow = backdrop(document.querySelector(".console"));
-const chosen = { family: null, path: null };
+const NARROW = matchMedia("(max-width: 900px)");
+// One filter at a time: a family of rules, a file or a severity.
+const chosen = { family: null, path: null, severity: null };
+const only = (filter) => Object.assign(chosen, { family: null, path: null, severity: null }, filter);
 const FRESH = "new";
 backdrop($("story"));
 smoothDetails();
@@ -196,7 +198,7 @@ function finish({ report, markdown: text, context, related }) {
   $("verdict-advice").textContent = advice;
   $("verdict-target").textContent = label;
   const online = report.coverage.online;
-  $("verdict-meta").textContent = `${report.coverage.analyzed} text files read + online lookups ${online}`;
+  $("verdict-meta").textContent = `${plural(report.coverage.analyzed, "text file")} read. Online lookups: ${online}.`;
 
   describe(report);
   show(report.findings);
@@ -238,53 +240,68 @@ function countUp(node, target) {
 const TELLING = /(ignore (?:all |any )?previous instructions|eval\s*\(?|\bexec\w*|\bfetch\b|\batob\b|\bFunction\b|child_process|\bcurl\b|\bwget\b|\|\s*(?:ba|z)?sh\b|postinstall|preinstall|folderOpen|base64|\.ssh|id_rsa|\btoken\b|\bpassword\b|https?:\/\/[^\s'"`)<>]+|AKIA\*+|\*{4,}|\bnode [\w./-]+)/gi;
 
 function quote(finding) {
-  const box = element("div", "proof-box");
-  box.append(element("p", "proof-label", finding.line ? `Found on line ${finding.line}` : "Found in this file"));
   const code = element("code", "evidence");
   // Splitting on a captured group puts the matches at the odd places.
   finding.evidence.split(TELLING).forEach((part, index) => {
     if (part) code.append(index % 2 ? element("mark", "", part) : part);
   });
-  box.append(code);
-  return box;
+  return code;
 }
 
-function card(finding, mark, order) {
+const capital = (word) => word[0].toUpperCase() + word.slice(1);
+
+function card(finding, open, order) {
   const [name, , meaning] = CHECKS[family(finding.rule)] ?? ["Other", "", ""];
   const item = element("li", `finding ${finding.severity}`);
   item.dataset.family = family(finding.rule);
+  item.dataset.severity = finding.severity;
   item.dataset.path = finding.path;
   item.dataset.rule = finding.rule;
   item.dataset.line = finding.line;
   if (finding.new) item.dataset.fresh = "yes";
   item.style.animationDelay = `${Math.min(order, 12) * 90}ms`;
-  const body = element("div", "body");
-  body.append(
-    element("p", "kind", `${finding.severity} + ${name} + ${finding.rule}${finding.new ? " + new in this version" : ""}`),
-    element("p", "finding-title", finding.title),
-    element("p", "where", finding.path + (finding.line ? `, line ${finding.line}` : "")),
-    element("p", "meaning", meaning),
+  const box = element("details");
+  box.open = open;
+  const head = element("summary", "head");
+  const heading = element("span", "heading");
+  heading.append(
+    element("span", "finding-title", finding.title),
+    element("span", "where", finding.path + (finding.line ? `, line ${finding.line}` : "")),
   );
+  if (finding.new) heading.append(element("span", "fresh", "New in this version"));
+  head.append(element("span", "level", capital(finding.severity)), heading, element("span", "rule", finding.rule));
+  const body = element("div", "body");
   if (finding.evidence) body.append(quote(finding));
-  const icon = element("span", "icon", mark);
-  icon.setAttribute("aria-hidden", "true");
-  item.append(icon, body);
+  const why = element("p", "meaning");
+  why.append(element("b", "", name), ` ${meaning}`);
+  body.append(why);
+  box.append(head, body);
+  item.append(box);
   return item;
 }
 
 function show(findings) {
-  chosen.family = chosen.path = null;
+  only({});
   const bar = [];
   const counts = [];
   const groups = [];
   let order = 0;
-  for (const [severity, heading, mark] of GROUPS) {
+  for (const [severity, heading] of GROUPS) {
     const mine = findings.filter((f) => f.severity === severity);
-    const box = element("div", severity);
-    const number = element("dd", "");
+    const button = choice(severity, "", () => {
+      only({ severity: chosen.severity === severity ? null : severity });
+      // Stacked on a narrow screen, the findings sit below the counts.
+      if (NARROW.matches) $("filters").scrollIntoView({ behavior: STILL ? "auto" : "smooth" });
+    });
+    button.dataset.severity = severity;
+    button.disabled = !mine.length;
+    button.setAttribute("aria-pressed", "false");
+    const number = element("b", "");
     countUp(number, mine.length);
-    box.append(element("dt", "", severity), number);
-    counts.push(box);
+    button.append(element("span", "", capital(severity)), number);
+    const row = element("li");
+    row.append(button);
+    counts.push(row);
     if (!mine.length) continue;
     const segment = element("i", severity);
     segment.style.flexGrow = mine.length;
@@ -294,13 +311,16 @@ function show(findings) {
     const summary = element("summary");
     summary.append(element("span", "", heading), element("b", "", plural(mine.length, "finding")));
     const list = element("ul", "rows");
-    list.append(...mine.map((finding) => card(finding, mark, order++)));
+    // Serious findings arrive unfolded; failing those, the first one does.
+    list.append(...mine.map((finding, index) => card(finding, severity === "high" || (!groups.length && !index), order++)));
     group.append(summary, list);
     groups.push(group);
   }
   $("severity-bar").replaceChildren(...bar);
   $("counts").replaceChildren(...counts);
   $("findings").replaceChildren(...(groups.length ? groups : [element("p", "empty", "No findings.")]));
+  $("quoted").hidden = $("by-file").hidden = !findings.length;
+  $("by-file").open = false;
   filters(findings);
   files(findings);
 }
@@ -310,13 +330,14 @@ function narrow() {
     let left = 0;
     for (const item of group.querySelectorAll(".finding")) {
       const other = chosen.family === FRESH ? !item.dataset.fresh : chosen.family !== null && item.dataset.family !== String(chosen.family);
-      item.hidden = other || (chosen.path !== null && item.dataset.path !== chosen.path);
+      item.hidden = other || (chosen.path !== null && item.dataset.path !== chosen.path) || (chosen.severity !== null && item.dataset.severity !== chosen.severity);
       if (!item.hidden) left += 1;
     }
     group.hidden = !left;
-    if (left && (chosen.family !== null || chosen.path !== null)) group.open = true;
+    if (left && Object.values(chosen).some((value) => value !== null)) group.open = true;
   }
-  for (const button of $("filters").children) button.setAttribute("aria-pressed", String(button.dataset.family === String(chosen.family) && chosen.path === null));
+  for (const button of $("filters").children) button.setAttribute("aria-pressed", String(button.dataset.family === String(chosen.family) && chosen.path === null && chosen.severity === null));
+  for (const button of $("counts").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.severity === chosen.severity));
   for (const button of $("files").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.path === chosen.path));
 }
 
@@ -333,7 +354,7 @@ function choice(className, text, onClick) {
 function filters(findings) {
   const options = [["Everything", null, findings.length], ["New in this version", FRESH, tally(findings, (f) => f.new)], ...CHECKS.map(([name], index) => [name, index, tally(findings, (f) => family(f.rule) === index)])];
   $("filters").replaceChildren(...options.filter(([, , count]) => count).map(([name, index, count]) => {
-    const button = choice("", `${name} ${count}`, () => Object.assign(chosen, { family: index, path: null }));
+    const button = choice("", `${name} ${count}`, () => only({ family: index }));
     button.dataset.family = String(index);
     button.setAttribute("aria-pressed", String(index === null));
     return button;
@@ -347,7 +368,7 @@ function files(findings) {
     for (const f of findings) if (f.severity === severity && !worst.has(f.path)) worst.set(f.path, severity);
   }
   const rows = [...worst].slice(0, 30).map(([path, severity]) => {
-    const button = choice(`file ${severity}`, "", () => Object.assign(chosen, { family: null, path: chosen.path === path ? null : path }));
+    const button = choice(`file ${severity}`, "", () => only({ path: chosen.path === path ? null : path }));
     button.dataset.path = path;
     button.setAttribute("aria-pressed", "false");
     button.append(element("span", "", path), element("b", "", `${severity} ${tally(findings, (f) => f.path === path)}`));
@@ -382,7 +403,7 @@ function offer(report, context, related) {
   $("verify-none").hidden = Boolean(context.length);
   $("share").checked = false;
   preview();
-  $("explain").hidden = !report.findings.length;
+  $("explain").hidden = $("to-explain").hidden = !report.findings.length;
   $("explain-preview").textContent = JSON.stringify(payload(report), null, 2);
 }
 
@@ -505,6 +526,7 @@ function remark(snippet, verdict) {
     const box = element("div", `opinion ${verdict.assessment}`);
     box.append(element("p", "opinion-label", `Claude thinks: ${OPINIONS[verdict.assessment]}`), element("p", "", verdict.reason), element("p", "opinion-check", `Check next: ${verdict.check}`));
     item.querySelector(".body").append(box);
+    item.querySelector("details").open = true;
     item.closest(".group").open = true;
   }
 }

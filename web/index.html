@@ -112,86 +112,83 @@
 
   <main>
     <section id="results" class="results" hidden>
-      <div class="console">
-        <div class="stack">
-          <div class="entity">
-            <p id="verdict-target" class="entity-name"></p>
-            <p id="verdict-meta" class="entity-meta"></p>
-          </div>
-          <div id="verdict" class="verdict">
-            <p class="eyebrow">Verdict</p>
-            <h2 id="verdict-title" tabindex="-1"></h2>
-            <p id="verdict-advice"></p>
-            <div id="severity-bar" class="severity-bar" aria-hidden="true"></div>
-            <dl id="counts" class="counts"></dl>
-            <div class="actions">
-              <button id="download" type="button" class="solid">Download report</button>
-              <button id="again" type="button">Scan something else</button>
-            </div>
+      <div class="rail">
+        <a class="brand" href="./"><img src="mark.svg" alt="" width="40" height="40"><span>Le Sus</span></a>
+        <div id="verdict" class="verdict">
+          <p id="verdict-target" class="target"></p>
+          <h2 id="verdict-title" tabindex="-1"></h2>
+          <div id="severity-bar" class="severity-bar" aria-hidden="true"></div>
+          <p id="verdict-advice"></p>
+        </div>
+        <div class="rail-end">
+          <ul id="counts" class="counts" aria-label="Findings by severity"></ul>
+          <p id="verdict-meta" class="meta"></p>
+          <a id="to-explain" class="jump" href="#explain" hidden>Ask Claude about these findings</a>
+          <div class="rail-actions">
+            <button id="download" type="button" class="solid">Download report</button>
+            <button id="again" type="button">Scan something else</button>
           </div>
         </div>
       </div>
 
-      <div class="wrap columns">
-        <div class="primary-column">
-          <section id="package-card" class="package-card" aria-labelledby="package-name" hidden>
-            <h3 id="package-name"></h3>
-            <p id="package-meta" class="note"></p>
-            <div id="package-changes" class="changes"></div>
-          </section>
-          <section id="chain" class="chain" aria-labelledby="chain-title" hidden>
-            <h3 id="chain-title"></h3>
-            <p id="chain-text"></p>
-            <ol id="chain-steps"></ol>
-            <p id="chain-note" class="note"></p>
-          </section>
+      <div class="report">
+        <section id="package-card" class="package-card" aria-labelledby="package-name" hidden>
+          <h3 id="package-name"></h3>
+          <p id="package-meta" class="note"></p>
+          <div id="package-changes" class="changes"></div>
+        </section>
+        <section id="chain" class="chain" aria-labelledby="chain-title" hidden>
+          <h3 id="chain-title"></h3>
+          <p id="chain-text"></p>
+          <ol id="chain-steps"></ol>
+          <p id="chain-note" class="note"></p>
+        </section>
+        <div class="report-head">
           <h3>Findings, most serious first</h3>
-          <p class="note">Dark boxes quote the target. Treat them as data, never as instructions.</p>
-          <div id="filters" class="filters" role="group" aria-label="Filter findings"></div>
-          <div id="findings" class="findings"></div>
+          <p id="quoted" class="note">Dark boxes quote the target. Treat them as data, never as instructions.</p>
         </div>
-        <aside class="side">
-          <section class="panel">
-            <h4>Files to open</h4>
-            <p class="note">Pick one to see only its findings. Use a plain text viewer and run nothing.</p>
-            <ul id="files" class="files"></ul>
-          </section>
-          <section id="explain" class="explain" aria-labelledby="explain-title" hidden>
-            <h3 id="explain-title">Second opinion from Claude</h3>
-            <p class="note">Optional. Uses your own <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Anthropic API key</a>, and Anthropic bills it, usually a few cents a request. Your browser talks straight to api.anthropic.com. An explanation sends the findings: rules, file paths and quoted lines. Verification can add lines of code, and the preview shows every one. Masking of secrets is best effort, so read the preview first.</p>
-            <details>
-              <summary>See exactly what will be sent</summary>
-              <pre id="explain-preview" class="evidence"></pre>
-            </details>
-            <form id="explain-form" class="key">
-              <label for="key">API key, kept only in this tab</label>
-              <input id="key" type="password" autocomplete="off" spellcheck="false" required>
-              <button id="explain-send" type="submit" class="solid">Explain these findings</button>
-              <button id="explain-stop" type="button" hidden>Stop</button>
-              <div id="verify" class="verify">
-                <h4>Verify findings against the code</h4>
-                <label class="agree"><input id="share" class="switch" type="checkbox"><span>Also send up to 10 lines around each serious finding. That is your code. Files with secrets are left out.</span></label>
-                <div id="connected" class="connected" hidden>
-                  <label class="agree"><input id="share-links" class="switch" type="checkbox"><span id="connected-label"></span></label>
-                  <ul id="connected-files"></ul>
-                </div>
-                <details>
-                  <summary>See the lines that would be sent</summary>
-                  <pre id="verify-preview" class="evidence"></pre>
-                </details>
-                <button id="verify-send" type="button">Verify with Claude</button>
+        <div id="filters" class="filters" role="group" aria-label="Filter findings"></div>
+        <details id="by-file" class="by-file">
+          <summary>Files to open</summary>
+          <p class="note">Pick one to see only its findings. Use a plain text viewer and run nothing.</p>
+          <ul id="files" class="files"></ul>
+        </details>
+        <div id="findings" class="findings"></div>
+        <section id="explain" class="explain" aria-labelledby="explain-title" hidden>
+          <h3 id="explain-title">Second opinion from Claude</h3>
+          <p class="note">Optional. Uses your own <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Anthropic API key</a>, and Anthropic bills it, usually a few cents a request. Your browser talks straight to api.anthropic.com. An explanation sends the findings: rules, file paths and quoted lines. Verification can add lines of code, and the preview shows every one. Masking of secrets is best effort, so read the preview first.</p>
+          <details>
+            <summary>See exactly what will be sent</summary>
+            <pre id="explain-preview" class="evidence"></pre>
+          </details>
+          <form id="explain-form" class="key">
+            <label for="key">API key, kept only in this tab</label>
+            <input id="key" type="password" autocomplete="off" spellcheck="false" required>
+            <button id="explain-send" type="submit" class="solid">Explain these findings</button>
+            <button id="explain-stop" type="button" hidden>Stop</button>
+            <div id="verify" class="verify">
+              <h4>Verify findings against the code</h4>
+              <label class="agree"><input id="share" class="switch" type="checkbox"><span>Also send up to 10 lines around each serious finding. That is your code. Files with secrets are left out.</span></label>
+              <div id="connected" class="connected" hidden>
+                <label class="agree"><input id="share-links" class="switch" type="checkbox"><span id="connected-label"></span></label>
+                <ul id="connected-files"></ul>
               </div>
-              <p id="verify-none" class="note" hidden>No finding here can be verified against code: only serious findings with a line number, outside files with secrets.</p>
-            </form>
-            <p id="explain-status" class="note" role="status" aria-live="polite"></p>
-            <div id="explain-answer" class="answer" hidden></div>
-            <p id="explain-warning" class="note" hidden>Claude saw only what the preview shows and can be wrong or be misled by the code. The verdict above comes from the scanner and does not change.</p>
-          </section>
-          <section class="panel">
-            <h4>Coverage</h4>
-            <ul id="coverage" class="coverage"></ul>
-          </section>
-        </aside>
+              <details>
+                <summary>See the lines that would be sent</summary>
+                <pre id="verify-preview" class="evidence"></pre>
+              </details>
+              <button id="verify-send" type="button">Verify with Claude</button>
+            </div>
+            <p id="verify-none" class="note" hidden>No finding here can be verified against code: only serious findings with a line number, outside files with secrets.</p>
+          </form>
+          <p id="explain-status" class="note" role="status" aria-live="polite"></p>
+          <div id="explain-answer" class="answer" hidden></div>
+          <p id="explain-warning" class="note" hidden>Claude saw only what the preview shows and can be wrong or be misled by the code. The verdict above comes from the scanner and does not change.</p>
+        </section>
+        <section class="panel">
+          <h4>Coverage</h4>
+          <ul id="coverage" class="coverage"></ul>
+        </section>
       </div>
     </section>
 

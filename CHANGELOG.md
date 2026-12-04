@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ### Changed
 
+- Browser demo: new results view. The verdict, severity counts (which also filter) and report actions stay in a column beside the findings; serious findings arrive unfolded with the quoted line, the others open on demand.
 - Browser demo: the intake has two tabs, one for files and one for a package by name, with more room between the controls.
 
 ### Fixed
