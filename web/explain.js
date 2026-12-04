@@ -44,7 +44,7 @@ function reason(Anthropic, error) {
 }
 
 // Sends one request. Resolves with the final message, or null if cancelled; rejects with a message fit to show.
-async function request({ key, signal, system, content, output, onText }) {
+async function request({ key, signal, system, content, output, onText, onStart, onDraft }) {
   let Anthropic;
   try {
     ({ default: Anthropic } = await import(SDK));
@@ -65,7 +65,11 @@ async function request({ key, signal, system, content, output, onText }) {
       system,
       messages: [{ role: "user", content }],
     }, { signal });
-    if (onText) stream.on("text", (text) => onText(visible(text)));
+    stream.on("streamEvent", (event) => event.type === "message_start" && onStart?.());
+    stream.on("text", (text, whole) => {
+      onText?.(visible(text));
+      onDraft?.(whole);
+    });
     const message = await stream.finalMessage();
     if (message.stop_reason === "refusal") {
       onText?.(null);
@@ -85,8 +89,8 @@ function signature(message) {
 }
 
 // Resolves with a note about the answer. `signal` cancels it.
-export async function explain({ key, report, signal, onText }) {
-  const message = await request({ key, signal, system: SYSTEM, content: JSON.stringify(payload(report)), onText });
+export async function explain({ key, report, signal, onText, onStart, onDraft }) {
+  const message = await request({ key, signal, system: SYSTEM, content: JSON.stringify(payload(report)), onText, onStart, onDraft });
   return message ? signature(message) : "";
 }
 
@@ -216,11 +220,15 @@ function answer(message) {
   return null;
 }
 
+// How many findings an answer still being written has assessed. Quotes inside its texts are escaped, so
+// only the field itself matches.
+export const assessed = (draft) => draft.match(/"assessment"\s*:/g)?.length ?? 0;
+
 // Resolves with {note, summary, verdicts, chain}, where each verdict names a snippet by its position, or null if cancelled.
-export async function verify({ key, report, context, related, signal }) {
+export async function verify({ key, report, context, related, signal, onStart, onDraft }) {
   const sent = inquiry(report, context, related);
   const message = await request({
-    key, signal, system: CHECKER, content: JSON.stringify(sent),
+    key, signal, system: CHECKER, content: JSON.stringify(sent), onStart, onDraft,
     output: { format: { type: "json_schema", schema: SHAPE } },
   });
   if (!message) return null;

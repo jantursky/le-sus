@@ -113,3 +113,57 @@ export function stickyHeader(bar, mark, report) {
   // Whether the report still reaches the top of the screen, where the header would share the row with the verdict.
   watch(report, "0px 0px -90% 0px", (visible) => bar.classList.toggle("past", !visible));
 }
+
+// The wait for Claude. The bar is placed by the stage the request has really reached; within a stage it
+// creeps towards that stage's end, or follows `done` (0 to 1) where the answer itself shows how far it is.
+const STAGES = [{ from: 0, to: 15, pace: 3 }, { from: 15, to: 60, pace: 30 }, { from: 60, to: 95, pace: 40 }];
+
+export function waiting(box) {
+  const part = (selector) => box.querySelector(selector);
+  const steps = [...box.querySelectorAll(".wait-steps li")];
+  const bar = part(".wait-bar");
+  let timer, started, since, stage, value, done;
+
+  function draw() {
+    const { from, to, pace } = STAGES[stage];
+    const share = done ?? 1 - Math.exp(-(performance.now() - since) / 1000 / pace);
+    value = Math.max(value, from + (to - from) * Math.min(share, 1));
+    bar.firstElementChild.style.transform = `scaleX(${value / 100})`;
+    bar.setAttribute("aria-valuenow", String(Math.round(value)));
+    const seconds = Math.floor((performance.now() - started) / 1000);
+    part("#wait-time").textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  }
+
+  function reach(next, title, { detail, share } = {}) {
+    if (next !== stage) {
+      stage = next;
+      since = performance.now();
+      done = undefined;
+      steps.forEach((step, index) => (step.className = index < next ? "past" : index === next ? "now" : ""));
+      part("#wait-title").textContent = title;
+    }
+    if (detail !== undefined) part("#wait-detail").textContent = detail;
+    if (share !== undefined) done = share;
+    draw();
+  }
+
+  function end() {
+    clearInterval(timer);
+    timer = undefined;
+    box.hidden = true;
+  }
+
+  function begin(anchor, title, detail) {
+    end();
+    anchor.after(box);
+    box.hidden = false;
+    started = performance.now();
+    stage = undefined;
+    value = 0;
+    reach(0, title, { detail });
+    timer = setInterval(draw, 250);
+    box.scrollIntoView({ behavior: STILL ? "auto" : "smooth", block: "nearest" });
+  }
+
+  return { begin, reach, end };
+}

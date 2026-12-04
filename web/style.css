@@ -301,6 +301,26 @@ details[open] > .head .rule::after { content: " −"; }
 .key input { min-width: 0; font: inherit; padding: 8px 12px; border-radius: 4px; border: 1px solid #9a9a9a; background: #000000; color: #ffffff; }
 .key button.solid { background: #ffffff; border-color: #ffffff; color: #000000; }
 .note.error { color: var(--high); }
+/* Waiting for Claude: where the request is, how long it has taken, and a way out. */
+.wait { display: grid; gap: 12px; margin-top: 8px; padding: 24px; border-radius: 8px; border: 1px solid var(--orange); background: #000000; color: #ffffff; animation: rise 600ms var(--ease) backwards; }
+.wait-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.wait-head p { font: 600 20px/28px var(--sans); }
+.wait-head span { font: 500 14px/20px var(--mono); font-variant-numeric: tabular-nums; color: #d0d0d0; }
+.wait-bar { height: 12px; border-radius: 9999px; background: #272727; overflow: hidden; }
+.wait-bar i { display: block; position: relative; overflow: hidden; height: 100%; background: var(--orange); transform: scaleX(0); transform-origin: left; transition: transform 500ms var(--ease); }
+.wait-bar i::after { content: ""; position: absolute; inset: 0; background: #ffffff59; clip-path: polygon(0 0, 6% 0, 10% 100%, 4% 100%); animation: sheen 1600ms var(--ease) infinite; }
+@keyframes sheen { from { transform: translateX(-10%); } to { transform: translateX(100%); } }
+.wait-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.wait-steps li { display: flex; align-items: center; gap: 8px; font: 500 12px/16px var(--mono); text-transform: uppercase; color: #9b9b9b; }
+.wait-steps li::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 9999px; border: 1px solid currentColor; }
+.wait-steps li.past { color: #ffffff; }
+.wait-steps li.past::before { background: var(--orange); border-color: var(--orange); }
+.wait-steps li.now { color: #ffb05c; }
+.wait-steps li.now::before { background: currentColor; animation: beat 1000ms var(--ease) infinite alternate; }
+@keyframes beat { to { transform: scale(1.6); opacity: 0.4; } }
+.wait-detail { font-size: 14px; line-height: 20px; color: #d0d0d0; }
+.wait button { justify-self: start; }
+#explain-status:empty { display: none; }
 .answer { white-space: pre-wrap; overflow-wrap: anywhere; background: #ffffff; color: #000000; border-radius: 4px; padding: 16px; font-size: 14px; line-height: 20px; }
 .coverage li { font-size: 14px; line-height: 20px; padding: 8px 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
 
@@ -453,5 +473,6 @@ footer .links { justify-content: center; padding-top: 24px; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   * { animation: none !important; transition: none !important; }
-  .lens { display: none; }
+  .lens, .wait-bar i::after { display: none; }
+  .wait-steps li.now::before { animation: none; }
 }

@@ -172,7 +172,13 @@
             <label for="key">API key, kept only in this tab</label>
             <input id="key" type="password" autocomplete="off" spellcheck="false" required>
             <button id="explain-send" type="submit" class="solid">Explain these findings</button>
-            <button id="explain-stop" type="button" hidden>Stop</button>
+            <div id="wait" class="wait" hidden>
+              <div class="wait-head"><p id="wait-title" role="status" aria-live="polite"></p><span id="wait-time" aria-hidden="true"></span></div>
+              <div id="wait-bar" class="wait-bar" role="progressbar" aria-labelledby="wait-title" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+              <ol class="wait-steps" aria-hidden="true"><li>Sending</li><li>Reading</li><li>Writing</li></ol>
+              <p id="wait-detail" class="wait-detail"></p>
+              <button id="explain-stop" type="button">Stop</button>
+            </div>
             <div id="verify" class="verify">
               <h4>Verify findings against the code</h4>
               <label class="agree"><input id="share" class="switch" type="checkbox"><span>Also send up to 10 lines around each serious finding, and where a package loaded there is declared. That is your code. No lines are taken from files with secrets; their findings are listed with masked quotes.</span></label>

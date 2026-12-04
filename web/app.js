@@ -1,7 +1,7 @@
 // Everything from a scanned target is placed with textContent, never as markup.
-import { appendix, explain, inquiry, payload, verify } from "./explain.js";
+import { appendix, assessed, explain, inquiry, payload, verify } from "./explain.js";
 import { backdrop } from "./field.js";
-import { copyButtons, smoothDetails, stickyHeader, themeSwitch } from "./motion.js";
+import { copyButtons, smoothDetails, stickyHeader, themeSwitch, waiting } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 const drop = $("drop");
@@ -449,8 +449,12 @@ function tell(text, error = false) {
   $("explain-status").classList.toggle("error", error);
   $("explain-send").hidden = Boolean(asking);
   $("verify-send").hidden = Boolean(asking);
-  $("explain-stop").hidden = !asking;
+  if (!asking) progress.end();
 }
+
+// A usual explanation is about this long; it only paces the bar.
+const EXPLANATION = 3000;
+const progress = waiting($("wait"));
 
 $("explain-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -460,12 +464,15 @@ $("explain-form").addEventListener("submit", async (event) => {
   clearExplanation();
   const request = (asking = new AbortController());
   const answer = $("explain-answer");
-  tell("Waiting for Claude. This can take a minute.");
+  tell("");
+  progress.begin($("explain-send"), "Sending to api.anthropic.com", `${plural(payload(scanned).findings.length, "finding")} with masked quotes. This can take a minute.`);
   try {
     const note = await explain({
       key,
       report: scanned,
       signal: request.signal,
+      onStart: () => asking === request && progress.reach(1, "Claude is reading the findings"),
+      onDraft: (draft) => asking === request && progress.reach(2, "Claude is writing the explanation", { detail: "The text appears below as it arrives.", share: draft.length / EXPLANATION }),
       onText: (text) => {
         if (asking !== request) return;
         // null takes back a partial answer that ended in a refusal.
@@ -541,10 +548,27 @@ $("verify-send").addEventListener("click", async () => {
   stop();
   clearVerification();
   const request = (asking = new AbortController());
-  tell("Claude is reading the lines. This can take a minute.");
+  tell("");
+  const related = connected();
+  const sent = inquiry(scanned, snippets, related);
+  const along = [
+    `Lines around ${plural(sent.findings.length, "finding")}`,
+    sent.other_findings.length && `${plural(sent.other_findings.length, "other finding")} listed`,
+    related?.files.length && plural(related.files.length, "connected file"),
+  ].filter(Boolean).join(", ");
+  progress.begin($("verify-send"), "Sending to api.anthropic.com", `${along}. This can take a minute.`);
   try {
-    const related = connected();
-    const result = await verify({ key, report: scanned, context: snippets, related, signal: request.signal });
+    const result = await verify({
+      key, report: scanned, context: snippets, related, signal: request.signal,
+      onStart: () => asking === request && progress.reach(1, "Claude is reading the lines"),
+      onDraft: (draft) => {
+        if (asking !== request) return;
+        const count = Math.min(assessed(draft), snippets.length);
+        const detail = count < snippets.length ? `${count} of ${plural(snippets.length, "finding")} assessed so far.` : "Findings assessed. Now tracing how they connect.";
+        // The last fifth of the stage is the chain, which comes after the assessments.
+        progress.reach(2, "Claude is writing its opinion", { detail, share: (0.8 * count) / snippets.length });
+      },
+    });
     if (asking !== request || !result) return;
     asking = undefined;
     for (const verdict of result.verdicts) remark(snippets[verdict.id], verdict);
