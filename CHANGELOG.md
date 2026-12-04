@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-04
+
 ### Added
 
 - Browser demo: Claude can check serious findings against masked lines around them, after you agree and see exactly what is sent.
