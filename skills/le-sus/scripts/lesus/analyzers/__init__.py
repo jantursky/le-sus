@@ -1,9 +1,9 @@
 from typing import Iterator
 
 from ..model import Finding, Source
-from . import agents, dependencies, secrets, text, triggers
+from . import agents, behavior, dependencies, secrets, text, triggers
 
-ANALYZERS = (text, secrets, triggers, dependencies, agents)
+ANALYZERS = (text, secrets, triggers, dependencies, agents, behavior)
 
 
 def analyze(source: Source) -> Iterator[Finding]:

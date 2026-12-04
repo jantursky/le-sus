@@ -14,6 +14,7 @@ INTERPRETERS = {"node", "python", "python3", "bash", "sh", "zsh", "ruby", "pwsh"
 SCRIPT = re.compile(r"\.(?:js|cjs|mjs|ts|py|sh|ps1|bat|cmd|rb)$", re.I)
 SEPARATORS = re.compile(r"[\s;&|()<>\"']+")
 MAX_REFERENCES = 100
+MENTION = re.compile(r"(?<![\w./<>{}$-])((?:\.{1,2}/)?(?:[\w.-]{1,80}/){0,8}[\w.-]{1,80}\.(?:md|mdc|txt|js|cjs|mjs|ts|py|sh|ps1|bat|cmd|rb))(?![\w/-])")
 
 
 def _strings(value) -> Iterator[str]:
@@ -68,4 +69,21 @@ def references(source: Source) -> List[str]:
                 if path not in found and len(found) < MAX_REFERENCES:
                     found.append(path)
             previous = word
+    return found
+
+
+def mentions(source: Source) -> List[List[str]]:
+    """Local files a text points at, each as the places it could mean."""
+    folder = posixpath.dirname(source.path)
+    found: List[List[str]] = []
+    seen = set()
+    for match in MENTION.finditer(ROOT_VARIABLES.sub("./", source.text)):
+        word = match.group(1)
+        if word in seen:
+            continue
+        seen.add(word)
+        places = [posixpath.normpath(posixpath.join(folder, word)), posixpath.normpath(word)]
+        found.append([p for p in dict.fromkeys(places) if p != source.path and not p.startswith(("../", "/"))])
+        if len(found) == MAX_REFERENCES:
+            break
     return found

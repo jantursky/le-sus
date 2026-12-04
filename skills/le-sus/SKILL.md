@@ -33,7 +33,7 @@ Run from outside the target, with `-I` so Python cannot import files planted the
 python3 -I <skill>/scripts/le_sus.py <target>
 ```
 
-Add `--online` to look up declared npm packages on the public registry. It sends package names to `registry.npmjs.org`, so ask first if the project is private. It reads no local credentials. `--format json` gives machine-readable output, `--output <file>` writes a new file.
+Add `--online` to check npm packages. It sends package names to `registry.npmjs.org`, and names with locked versions to `api.osv.dev`, so ask first if the project is private. It reads no local credentials. `--format json` gives machine-readable output, `--output <file>` writes a new file.
 
 Exit codes: `0` no known indicators, `1` needs review, `2` high-risk indicators, `3` incomplete, `64` usage error.
 

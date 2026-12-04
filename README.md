@@ -11,8 +11,9 @@ It looks for:
 - code that runs by itself: install scripts, editor tasks, git hooks, build configs, agent hooks;
 - hidden content: reordering and invisible characters, code pushed off screen;
 - obfuscation and download-and-run commands;
+- loaders that execute fetched content, data theft and persistence;
 - planted or leaked credentials (always masked);
-- dependency tricks, including a new package that pulls in one missing from the registry;
+- dependency tricks: redirected sources in npm, Python, Cargo and Java projects, and a new package that pulls in one missing from the registry;
 - instruction files that try to steer a coding agent.
 
 Every finding names a file, and the report states what was not analyzed.
@@ -39,7 +40,7 @@ python3 -I skills/le-sus/scripts/le_sus.py path/to/target
 python3 -I skills/le-sus/scripts/le_sus.py project.zip --online --format json
 ```
 
-`--online` sends the names of declared npm packages to the public registry.
+`--online` sends the names of declared npm packages to the public registry, and names with locked versions to [OSV](https://osv.dev/).
 
 | Exit code | Verdict |
 | --- | --- |
@@ -53,12 +54,12 @@ python3 -I skills/le-sus/scripts/le_sus.py project.zip --online --format json
 
 1. `scripts/lesus/walker.py` reads text into memory. It follows no links and writes nothing.
 2. `scripts/lesus/analyzers/` match [the rules](skills/le-sus/references/rules.md).
-3. `scripts/lesus/registry.py` does the optional registry lookups.
+3. `scripts/lesus/registry.py` and `osv.py` do the optional online checks.
 4. The agent follows [SKILL.md](skills/le-sus/SKILL.md) to read the leads and write the report.
 
 ## What it cannot do
 
-This is an early version of static triage. Pattern matching can be evaded; loaders that fetch code at runtime, data theft and dependency redirection are only partly covered. Also, runtime behavior is not observed, and binaries, images, PDFs and Office files are not analyzed yet. A clean report does not mean a target is safe. For untrusted code you have to run, use a disposable sandbox with no credentials.
+This is an early version of static triage. Pattern matching can be evaded: loaders, data theft and persistence are matched within one file, and online checks cover npm only. Also, runtime behavior is not observed, and binaries, images, PDFs and Office files are not analyzed yet. A clean report does not mean a target is safe. For untrusted code you have to run, use a disposable sandbox with no credentials.
 
 ## Prior art
 

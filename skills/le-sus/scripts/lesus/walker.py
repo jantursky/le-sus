@@ -48,10 +48,15 @@ def walk(target: str, coverage: Coverage, notes: List[Finding]) -> Iterator[Sour
         yield from _file(target, folder + "/" + name if folder.startswith(".") else name, coverage, budget)
 
 
+def exists_inside(root: str, relative: str) -> bool:
+    full = os.path.join(root, relative)
+    return os.path.isfile(full) and _within(root, full)
+
+
 def read_inside(root: str, relative: str, coverage: Coverage, notes: List[Finding]) -> Iterator[Source]:
     """Read one file of a folder target, even from a skipped directory, never leaving the folder."""
     full = os.path.join(root, relative)
-    if os.path.isfile(full) and _within(root, full):
+    if exists_inside(root, relative):
         yield from _file(os.path.realpath(full), relative, coverage, Budget(notes))
 
 

@@ -6,13 +6,15 @@
 | LS102 | medium | Zero-width and filler characters next to ASCII |
 | LS103 | high in code and JSON, else medium | Content after 80 or more spaces or tabs |
 | LS104 | medium | Content below 200 or more blank lines |
-| LS105 | high, medium in prose | Download piped into a shell, encoded PowerShell |
+| LS105 | high, medium in prose | Download that is then run: piped or substituted into an interpreter, made executable, `certutil`, `bitsadmin`, `mshta`, PowerShell |
 | LS106 | high | Decoding combined with `eval`, `Function` or `exec` |
 | LS107 | high | Many `_0x...` identifiers |
 | LS108 | medium | Encoded blob of 800 or more characters in code |
 | LS109 | low | Runtime code or command execution |
 | LS110 | medium | NUL bytes in a text file |
 | LS111 | medium | Compiled or executable file |
+| LS112 | high in code and JSON, else medium | Runs of variation selectors or private-use characters |
+| LS113 | medium | Latin names mixed with Cyrillic or Greek look-alikes, in code and JSON |
 | LS201 | high | Literal credential in an npmrc file |
 | LS202 | medium | Non-default package registry |
 | LS203 | medium | Token or private key |
@@ -30,9 +32,16 @@
 | LS312 | medium | `pull_request_target` workflow |
 | LS401 | medium | npm dependency from git, URL or path |
 | LS402 | medium | Lockfile URL outside the public registry |
+| LS403 | medium | `overrides` or `resolutions` pointing at another package or origin |
+| LS404 | medium | pip, Pipfile or pyproject source outside PyPI |
+| LS405 | medium | Cargo git, registry, patch, replace or source replacement |
+| LS406 | medium | Additional Maven or Gradle repository or mirror |
 | LS410 | high | Online: package not on the public registry |
 | LS411 | medium | Online: package younger than 30 days; its dependencies are checked too |
 | LS412 | low | Online: published package has install scripts |
+| LS413 | high | Online: OSV reports the locked version as malicious |
+| LS414 | low | Online: OSV lists vulnerabilities for the locked version |
+| LS415 | high | Online: locked version of a declared dependency is not on the public registry |
 | LS501 | info | Agent instruction file |
 | LS502 | high | Instruction file that overrides or hides things from the user |
 | LS503 | high | Agent hooks |
@@ -42,7 +51,13 @@
 | LS507 | high or medium | Agent setting that runs a command |
 | LS508 | high | Agent API endpoint override |
 | LS601 | medium | Automatic trigger pointing at a missing or unread file |
+| LS701 | high | Content fetched from the network reaches code execution (JavaScript, TypeScript, Python) |
+| LS702 | high | Code that names credential, key, browser or wallet data and can use the network |
+| LS703 | low | Code that names such data without a network call |
+| LS704 | high with network use, else medium | Persistence: scheduled tasks, services, login items, shell startup files, SSH keys |
 
 ## Limits
 
-Files over 2 MiB, nested archives, binaries, git history and dependency folders are not analyzed, except files that an automatic trigger names. Anything unread other than images, fonts and git history prevents a "no known indicators" verdict. A scan stops at 20,000 files or 200 MiB. Registry lookups cover npm only and stop at 300 packages.
+LS701 to LS704 are patterns within one file, not program analysis: values passed between files, renamed functions and built-up strings get past them. Files that agent instructions point at are read in folder targets only.
+
+Files over 2 MiB, nested archives, binaries, git history and dependency folders are not analyzed, except files that an automatic trigger names. Anything unread other than images, fonts and git history prevents a "no known indicators" verdict. A scan stops at 20,000 files or 200 MiB. Online checks cover npm only: up to 300 registry lookups and 5,000 locked versions in OSV.

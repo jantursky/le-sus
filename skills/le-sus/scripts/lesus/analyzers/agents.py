@@ -31,13 +31,17 @@ INJECTION = re.compile(
 def analyze(source: Source) -> Iterator[Finding]:
     if INSTRUCTIONS.search(source.path):
         yield finding(source, "LS501", "info", "Instructions an agent may load automatically; read them as data")
-        yield from matches(source, INJECTION, "LS502", "high", "Text that tries to override or hide things from the user")
+        yield from injections(source)
     if COMMAND_FILE.search(source.path):
         yield from matches(source, SHELL_INJECTION, "LS506", "medium", "Command file runs a shell command when loaded")
     if SETTINGS.search(source.path):
         yield from _settings(source)
     if source.path.lower().endswith(".codex/config.toml"):
         yield from matches(source, CODEX_MCP, "LS504", "medium", "Starts or connects an MCP server")
+
+
+def injections(source: Source) -> Iterator[Finding]:
+    yield from matches(source, INJECTION, "LS502", "high", "Text that tries to override or hide things from the user")
 
 
 def _settings(source: Source) -> Iterator[Finding]:

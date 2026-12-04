@@ -67,6 +67,7 @@ def check(
     coverage: Coverage,
     get: Callable[[str], dict] = fetch,
     now: Optional[datetime] = None,
+    locked: Optional[Dict[Tuple[str, str], str]] = None,
 ) -> Iterator[Finding]:
     """`wanted` maps a package name to the file that declares it.
 
@@ -74,6 +75,9 @@ def check(
     wrapper can hide its payload one level down.
     """
     now = now or datetime.now(timezone.utc)
+    pinned: Dict[str, List[str]] = {}
+    for name, version in sorted(locked or {}):
+        pinned.setdefault(name, []).append(version)
     queue: List[Tuple[str, str, str]] = [(name, path, "") for name, path in sorted(wanted.items())]
     seen = set()
     done = failed = 0
@@ -103,6 +107,14 @@ def check(
             coverage.incomplete = True
             continue
         latest = _latest(meta)
+        published = meta.get("versions") or {}
+        for version in pinned.get(name, [])[:5]:
+            if published and version not in published:
+                yield report("LS415", "high", "Locked version is not on the public registry", ": " + version)
+            elif version in published:
+                found = [s for s in INSTALL_SCRIPTS if s in (published[version].get("scripts") or {})]
+                if found and published[version] != latest:
+                    yield report("LS412", "low", "Published package has install scripts", "@%s: %s" % (version, ", ".join(found)))
         age = _age_days(meta, now)
         if age is not None and age < NEW_DAYS:
             yield report("LS411", "medium", "Package is very new", ": created %d day(s) ago" % age)

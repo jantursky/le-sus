@@ -9,10 +9,29 @@ REORDERING = re.compile("[\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]+")
 # Zero-width characters are ordinary inside emoji and non-Latin scripts, so only
 # runs that touch ASCII are flagged.
 INVISIBLE = re.compile("[\u200b-\u200f\u2060-\u2064\ufeff\u3164\uffa0]+")
+# One variation selector is normal after an emoji; runs of them can carry bytes.
+SELECTORS = re.compile("[\ufe00-\ufe0f\U000e0100-\U000e01ef]{2,}")
+PRIVATE_USE = re.compile("[\ue000-\uf8ff\U000f0000-\U000ffffd\U00100000-\U0010fffd]{8,}")
+WORD = re.compile(r"\w+")
+LATIN = re.compile("[A-Za-z]")
+# Cyrillic and Greek letters that look like Latin ones.
+LOOKALIKE = re.compile(
+    "[\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u0455\u0456\u0458\u0501\u051b\u051d"
+    "\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0425\u0406\u0408\u0405"
+    "\u03bf\u0391\u0392\u0395\u0396\u0397\u0399\u039a\u039c\u039d\u039f\u03a1\u03a4\u03a7]"
+)
 PADDING = re.compile(r"\S[ \t]{80,}(?=\S)[^\n]{0,80}")
 BLANK_RUN = re.compile(r"\n(?:[ \t\r]*\n){200,}[^\n]{0,80}")
 DOWNLOAD_RUN = re.compile(
-    r"\b(?:curl|wget)\b[^\n|]{0,200}\|\s*(?:sudo\s+)?(?:ba|z)?sh\b"
+    r"\b(?:curl|wget)\b[^\n|]{0,200}\|\s*(?:sudo\s+(?:-\w+\s+){0,4})?(?:(?:ba|z|da)?sh\b"
+    r"|(?:python[23]?|node|ruby|perl|pwsh)(?![\w.-])(?![ \t]+(?:-[A-Za-z]|[\w./]+\.\w)))"
+    r"|(?:\b(?:ba|z)?sh|\bsource|(?<![\w.])\.)[ \t]+<\([ \t]*(?:curl|wget)\b"
+    r"|(?:\b(?:ba|z)?sh[ \t]+-c|\beval)[ \t]+[\"']?(?:\$\(|`)[ \t]*(?:curl|wget)\b"
+    r"|\b(?:curl|wget)\b[^\n|;&]{0,200}(?:&&|;)[ \t]*(?:sudo[ \t]+)?(?:chmod[ \t]+(?:\+x|[0-7]*7[0-7]{2})|(?:ba|z)?sh[ \t]+[^-\s])"
+    r"|\bcertutil(?:\.exe)?\b[^\n]{0,80}-urlcache\b[^\n]{0,160}https?:"
+    r"|\bbitsadmin(?:\.exe)?\b[^\n]{0,80}/transfer\b|\bmshta(?:\.exe)?\s+[\"']?https?:"
+    r"|\b(?:iex|Invoke-Expression)\b[^\n]{0,160}\bDownload(?:String|Data)\b"
+    r"|\bDownload(?:String|Data)\s*\([^\n|]{0,200}\|\s*(?:iex|Invoke-Expression)\b"
     r"|\bpowershell(?:\.exe)?\b[^\n]{0,80}\s-e(?:nc|ncodedcommand)?\s+[A-Za-z0-9+/=]{20,}"
     r"|\b(?:iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n|]{0,200}\|\s*(?:iex|Invoke-Expression)\b",
     re.I,
@@ -20,10 +39,15 @@ DOWNLOAD_RUN = re.compile(
 DECODE_RUN = re.compile(
     r"(?:\beval|\bnew\s+Function|\bFunction|\bexec)\s*\([^\n]{0,120}?(?:atob\s*\(|b64decode|['\"]base64['\"]|fromCharCode)"
     r"|\bFunction\s*\(\s*['\"]require['\"]"
+    r"|\bbase64\s+(?:-d|-D|--decode)\b[^\n|]{0,80}\|\s*(?:sudo\s+)?(?:ba|z)?sh\b"
 )
 OBFUSCATED = re.compile(r"\b_0x[0-9a-f]{4,}\b")
 BLOB = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{800,}={0,2}")
 DYNAMIC = re.compile(r"\beval\s*\(|\bnew\s+Function\s*\(|\bchild_process\b|\bos\.system\s*\(|\bsubprocess\.")
+
+
+# Every download-and-run alternative needs one of these; checking first is far cheaper.
+DOWNLOADERS = ("curl", "wget", "powershell", "iwr", "irm", "invoke-", "certutil", "bitsadmin", "mshta", "download")
 
 
 def _plain(character: str) -> bool:
@@ -42,17 +66,39 @@ def _invisible(source: Source) -> Iterator[Finding]:
                 return
 
 
+def _homoglyphs(source: Source) -> Iterator[Finding]:
+    found = 0
+    for match in WORD.finditer(source.text):
+        word = match.group(0)
+        if not word.isascii():
+            if LATIN.search(word) and LOOKALIKE.search(word):
+                yield finding(source, "LS113", "medium", "Name mixes Latin letters with look-alikes from another alphabet", match.start(), ascii(word[:60]))
+                found += 1
+                if found == 3:
+                    return
+
+
 def analyze(source: Source) -> Iterator[Finding]:
     is_code = source.name.endswith(CODE)
     body = source.text[1:] if source.text.startswith("\ufeff") else source.text
     shifted = Source(source.path, body)
-    yield from matches(shifted, REORDERING, "LS101", "high", "Characters that reorder or hide text")
-    yield from _invisible(shifted)
+    hidden = not body.isascii()
+    if hidden:
+        yield from matches(shifted, REORDERING, "LS101", "high", "Characters that reorder or hide text")
+        yield from _invisible(shifted)
     runs_itself = is_code or source.name.endswith(".json")
+    carrier = "high" if runs_itself else "medium"
+    if hidden:
+        yield from matches(source, SELECTORS, "LS112", carrier, "Run of invisible selector or private-use characters")
+        yield from matches(source, PRIVATE_USE, "LS112", carrier, "Run of invisible selector or private-use characters")
+        if runs_itself:
+            yield from _homoglyphs(source)
     yield from matches(source, PADDING, "LS103", "high" if runs_itself else "medium", "Content pushed far off screen by whitespace")
     yield from matches(source, BLANK_RUN, "LS104", "medium", "Content hidden below a very long run of blank lines")
     severity = "medium" if source.name.endswith(PROSE) else "high"
-    yield from matches(source, DOWNLOAD_RUN, "LS105", severity, "Downloads something and runs it")
+    lowered = source.text.lower()
+    if any(word in lowered for word in DOWNLOADERS):
+        yield from matches(source, DOWNLOAD_RUN, "LS105", severity, "Downloads something and runs it")
     yield from matches(source, DECODE_RUN, "LS106", "high", "Decodes data and executes it")
     if len(OBFUSCATED.findall(source.text)) >= 10:
         yield from matches(source, OBFUSCATED, "LS107", "high", "Obfuscator-style identifiers", limit=1)

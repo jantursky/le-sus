@@ -4,6 +4,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ## [Unreleased]
 
+### Added
+
+- Detection of fetched content reaching code execution, data theft and persistence.
+- More download-and-run variants.
+- Dependency redirection in npm overrides, Python, Cargo, Maven and Gradle projects.
+- Hidden selector and private-use runs, and look-alike letters.
+- Files that agent instructions point at are read, including from dependency folders.
+- Online checks of locked npm versions against the registry and OSV.
+- Regression corpus of suspicious and ordinary samples.
+
 ## [1.0.0]
 
 ### Added
