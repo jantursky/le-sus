@@ -1,7 +1,7 @@
 // Everything from a scanned target is placed with textContent, never as markup.
 import { appendix, explain, inquiry, payload, verify } from "./explain.js";
 import { backdrop } from "./field.js";
-import { copyButtons, smoothDetails, themeSwitch } from "./motion.js";
+import { copyButtons, smoothDetails, stickyHeader, themeSwitch } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 const drop = $("drop");
@@ -63,6 +63,7 @@ backdrop($("story"));
 smoothDetails();
 copyButtons();
 themeSwitch($("theme"));
+stickyHeader($("bar"), $("top-mark"), results);
 let asking;
 
 function start() {

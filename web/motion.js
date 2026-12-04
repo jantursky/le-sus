@@ -105,3 +105,11 @@ export function themeSwitch(box) {
     });
   });
 }
+
+// The header stays with the page. `mark` sits at the very top: once it is out of sight, something is under the header.
+export function stickyHeader(bar, mark, report) {
+  const watch = (node, margin, seen) => new IntersectionObserver((entries) => seen(entries.at(-1).isIntersecting), { rootMargin: margin }).observe(node);
+  watch(mark, "0px", (visible) => bar.classList.toggle("raised", !visible));
+  // Whether the report still reaches the top of the screen, where the header would share the row with the verdict.
+  watch(report, "0px 0px -90% 0px", (visible) => bar.classList.toggle("past", !visible));
+}
