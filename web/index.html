@@ -58,8 +58,11 @@
           <input id="file" type="file" hidden>
           <input id="folder" type="file" webkitdirectory hidden>
           <label class="option">
-            <input id="online" type="checkbox">
-            <span>Also check npm packages online. This sends package names and versions to registry.npmjs.org and api.osv.dev. Leave it off for private projects.</span>
+            <input id="online" class="switch" type="checkbox">
+            <span class="option-text">
+              <span class="option-title">Also check npm packages online <span class="state" aria-hidden="true"></span></span>
+              <span>Sends package names and versions to registry.npmjs.org and api.osv.dev. Leave it off for private projects.</span>
+            </span>
           </label>
         </section>
 
@@ -123,8 +126,8 @@
             <ul id="files" class="files"></ul>
           </section>
           <section id="explain" class="explain" aria-labelledby="explain-title" hidden>
-            <h3 id="explain-title">Let Claude explain the findings</h3>
-            <p class="note">Optional. Uses your own <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Anthropic API key</a>, and Anthropic bills it, usually a few cents a request. Your browser sends the findings straight to api.anthropic.com: rules, file paths and quoted lines. Whole files are not sent. Masking of secrets is best effort, so read the preview first.</p>
+            <h3 id="explain-title">Second opinion from Claude</h3>
+            <p class="note">Optional. Uses your own <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Anthropic API key</a>, and Anthropic bills it, usually a few cents a request. Your browser talks straight to api.anthropic.com. An explanation sends the findings: rules, file paths and quoted lines. Whole files are never sent. Masking of secrets is best effort, so read the preview first.</p>
             <details>
               <summary>See exactly what will be sent</summary>
               <pre id="explain-preview" class="evidence"></pre>
@@ -134,10 +137,20 @@
               <input id="key" type="password" autocomplete="off" spellcheck="false" required>
               <button id="explain-send" type="submit" class="solid">Explain these findings</button>
               <button id="explain-stop" type="button" hidden>Stop</button>
+              <div id="verify" class="verify">
+                <h4>Verify findings against the code</h4>
+                <label class="agree"><input id="share" class="switch" type="checkbox"><span>Also send up to 10 lines around each serious finding. That is your code. Files with secrets are left out.</span></label>
+                <details>
+                  <summary>See the lines that would be sent</summary>
+                  <pre id="verify-preview" class="evidence"></pre>
+                </details>
+                <button id="verify-send" type="button">Verify with Claude</button>
+              </div>
+              <p id="verify-none" class="note" hidden>No finding here can be verified against code: only serious findings with a line number, outside files with secrets.</p>
             </form>
             <p id="explain-status" class="note" role="status" aria-live="polite"></p>
             <div id="explain-answer" class="answer" hidden></div>
-            <p id="explain-warning" class="note" hidden>Claude saw only the findings, not your files, and can be wrong. The verdict above comes from the scanner.</p>
+            <p id="explain-warning" class="note" hidden>Claude saw only what the preview shows and can be wrong or be misled by the code. The verdict above comes from the scanner and does not change.</p>
           </section>
           <section class="panel">
             <h4>Coverage</h4>
@@ -176,6 +189,7 @@
         <div><dt>Scan</dt><dd>Nothing from your files</dd><dd class="to ok">Nowhere</dd></div>
         <div><dt>Tick online checks</dt><dd>Package names and locked versions</dd><dd class="to">registry.npmjs.org, api.osv.dev</dd></div>
         <div><dt>Ask Claude to explain</dt><dd>Findings with masked quotes, using your key</dd><dd class="to">api.anthropic.com</dd></div>
+        <div><dt>Ask Claude to verify</dt><dd>The same, plus up to 10 masked lines around serious findings, only after you tick the box</dd><dd class="to">api.anthropic.com</dd></div>
       </dl>
     </section>
 
@@ -215,9 +229,9 @@
     <section id="faq" class="wrap block faq">
       <h2>Fair questions</h2>
       <details><summary>Does a clean result mean it is safe?</summary><p>No. Pattern matching can be evaded and nothing is observed at runtime. Run untrusted code only in a disposable sandbox with no credentials.</p></details>
-      <details><summary>Are my files uploaded?</summary><p>No. The scan happens in this tab. Only the two options listed under privacy send anything out, and only when you choose them.</p></details>
+      <details><summary>Are my files uploaded?</summary><p>No. The scan happens in this tab. Only the options listed under privacy send anything out, and only when you choose them.</p></details>
       <details><summary>What is not analyzed?</summary><p>Binaries, images, PDFs, Office files and the contents of dependencies. Online checks cover npm only.</p></details>
-      <details><summary>Why would I need an API key?</summary><p>Only for the optional explanation. The scan and the verdict never need one.</p></details>
+      <details><summary>Why would I need an API key?</summary><p>Only for the optional second opinion from Claude. The scan and the verdict never need one.</p></details>
       <details><summary>How big can a selection be?</summary><p>Up to 150 MB in the browser. Use the command line for larger targets.</p></details>
       <details><summary>Where are the rules?</summary><p>Each one is documented in the <a href="https://github.com/jantursky/le-sus/blob/main/skills/le-sus/references/rules.md">rules reference</a>.</p></details>
     </section>

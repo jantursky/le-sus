@@ -1,5 +1,5 @@
 // Everything from a scanned target is placed with textContent, never as markup.
-import { explain, payload } from "./explain.js";
+import { explain, inquiry, payload, verify } from "./explain.js";
 import { backdrop } from "./field.js";
 import { copyButtons, smoothDetails } from "./motion.js";
 
@@ -46,6 +46,7 @@ let busy = false;
 let markdown = "";
 let label = "";
 let scanned;
+let snippets = [];
 let run = 0;
 let started = 0;
 let sweep;
@@ -154,7 +155,7 @@ function element(tag, className, text) {
   return node;
 }
 
-function finish({ report, markdown: text }) {
+function finish({ report, markdown: text, context }) {
   busy = false;
   markdown = text;
   say("");
@@ -168,7 +169,7 @@ function finish({ report, markdown: text }) {
 
   show(report.findings);
 
-  offer(report);
+  offer(report, context ?? []);
 
   const coverage = $("coverage");
   coverage.replaceChildren(
@@ -221,6 +222,8 @@ function card(finding, mark, order) {
   const item = element("li", `finding ${finding.severity}`);
   item.dataset.family = family(finding.rule);
   item.dataset.path = finding.path;
+  item.dataset.rule = finding.rule;
+  item.dataset.line = finding.line;
   item.style.animationDelay = `${Math.min(order, 12) * 90}ms`;
   const body = element("div", "body");
   body.append(
@@ -322,9 +325,14 @@ function files(findings) {
   $("files").replaceChildren(...(rows.length ? rows : [element("li", "note", "No file has a finding.")]));
 }
 
-function offer(report) {
+function offer(report, context) {
   forget();
   scanned = report;
+  snippets = context;
+  $("verify").hidden = !context.length;
+  $("verify-none").hidden = Boolean(context.length);
+  $("share").checked = false;
+  $("verify-preview").textContent = JSON.stringify(inquiry(report, context), null, 2);
   $("explain").hidden = !report.findings.length;
   $("explain-preview").textContent = JSON.stringify(payload(report), null, 2);
 }
@@ -336,6 +344,7 @@ function forget() {
   $("explain-answer").textContent = "";
   $("explain-answer").hidden = true;
   $("explain-warning").hidden = true;
+  for (const node of $("findings").querySelectorAll(".opinion")) node.remove();
   tell("");
 }
 
@@ -343,6 +352,7 @@ function tell(text, error = false) {
   $("explain-status").textContent = text;
   $("explain-status").classList.toggle("error", error);
   $("explain-send").hidden = Boolean(asking);
+  $("verify-send").hidden = Boolean(asking);
   $("explain-stop").hidden = !asking;
 }
 
@@ -370,6 +380,44 @@ $("explain-form").addEventListener("submit", async (event) => {
     if (asking !== request) return;
     asking = undefined;
     tell(note);
+  } catch (error) {
+    if (asking !== request) return;
+    asking = undefined;
+    tell(error.message, true);
+  }
+});
+
+const OPINIONS = { likely_malicious: "Likely malicious", likely_harmless: "Likely harmless", cannot_tell: "Cannot tell" };
+
+// Claude's view goes under the finding it is about, marked as an opinion. It never changes the scanner's verdict.
+function remark(snippet, verdict) {
+  const key = (rule, path, line) => JSON.stringify([rule, path, String(line)]);
+  for (const item of $("findings").querySelectorAll(".finding")) {
+    if (key(item.dataset.rule, item.dataset.path, item.dataset.line) !== key(snippet.rule, snippet.path, snippet.line)) continue;
+    const box = element("div", `opinion ${verdict.assessment}`);
+    box.append(element("p", "opinion-label", `Claude thinks: ${OPINIONS[verdict.assessment]}`), element("p", "", verdict.reason), element("p", "opinion-check", `Check next: ${verdict.check}`));
+    item.querySelector(".body").append(box);
+    item.closest(".group").open = true;
+  }
+}
+
+$("verify-send").addEventListener("click", async () => {
+  const key = $("key").value.trim();
+  if (asking) return;
+  if (!key) return tell("Enter your API key first.", true);
+  if (!$("share").checked) return tell("Tick the box to agree to sending those lines.", true);
+  forget();
+  const request = (asking = new AbortController());
+  tell("Claude is reading the lines. This can take a minute.");
+  try {
+    const result = await verify({ key, report: scanned, context: snippets, signal: request.signal });
+    if (asking !== request || !result) return;
+    asking = undefined;
+    for (const verdict of result.verdicts) remark(snippets[verdict.id], verdict);
+    $("explain-answer").textContent = result.summary;
+    $("explain-answer").hidden = !result.summary;
+    $("explain-warning").hidden = false;
+    tell(`${result.verdicts.length} of ${snippets.length} findings assessed, shown under each one. ${result.note}`);
   } catch (error) {
     if (asking !== request) return;
     asking = undefined;

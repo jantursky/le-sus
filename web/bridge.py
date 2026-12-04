@@ -1,13 +1,22 @@
 """Connects the browser demo to the scanner. Python has no sockets there, so the page does the requests."""
 import json
 import os
+import re
 import urllib.parse
 
 from lesus import follow, osv, registry, report
 from lesus.analyzers import agents
 from lesus.cli import investigate
-from lesus.model import Coverage
-from lesus.walker import walk
+from lesus.model import MASK, Coverage, printable
+from lesus.walker import read_inside, walk
+
+# Surroundings offered for a second opinion: how many findings, and lines on each side.
+MOST_SNIPPETS = 12
+AROUND = 10
+# Files that are secrets as a whole; nothing around a finding in them is ever offered.
+SECRET_FILE = re.compile(r"(?:^|/)(?:\.env[^/]*|[^/]*\.env|\.npmrc|\.pypirc|\.netrc|id_[a-z0-9]+|[^/]*\.(?:pem|key|p12|pfx|keystore)|credentials[^/]*)$", re.I)
+# Long unbroken runs may be a secret no pattern knows.
+LONG_RUN = re.compile(r"[A-Za-z0-9+/=_-]{40,}")
 
 
 def _requests(http):
@@ -52,6 +61,42 @@ def referenced(target):
     return json.dumps(wanted[:2000])
 
 
+def surroundings(target, findings):
+    """Masked lines around the most serious findings, for a second opinion the visitor may ask for.
+
+    Nothing is taken from a file with a secret finding, from a file that is a secret, or around private keys.
+    """
+    secret = {f.path for f in findings if f.rule.startswith("LS2")}
+    wanted = {}
+    for item in report.ordered(findings):
+        if len(wanted) == MOST_SNIPPETS:
+            break
+        if item.severity in ("high", "medium") and item.line and item.path not in secret and not SECRET_FILE.search(item.path):
+            wanted.setdefault((item.path, item.line), item)
+    if not wanted:
+        return []
+    paths = {path for path, _ in wanted}
+    texts = {}
+    for source in walk(target, Coverage(), []):
+        if source.path in paths:
+            texts.setdefault(source.path, source.text)
+    if os.path.isdir(target):
+        for path in paths - set(texts):
+            for source in read_inside(target, path, Coverage(), []):
+                texts[path] = source.text
+    snippets = []
+    for (path, line), item in wanted.items():
+        text = texts.get(path)
+        if text is None or "PRIVATE KEY" in text:
+            continue
+        rows = text.split("\n")
+        first = max(line - AROUND, 1)
+        shown = ["%d: %s" % (number, LONG_RUN.sub(MASK, printable(rows[number - 1], 200)))
+                 for number in range(first, min(line + AROUND, len(rows)) + 1)]
+        snippets.append({"rule": item.rule, "path": printable(path, 400, secrets=False), "line": line, "lines": shown})
+    return snippets
+
+
 def scan(target, online, http):
     """The report for `target` as a JSON string holding both formats."""
     get, send = _requests(http)
@@ -60,4 +105,5 @@ def scan(target, online, http):
     return json.dumps({
         "report": json.loads(report.to_json(shown, findings, coverage)),
         "markdown": report.to_markdown(shown, findings, coverage),
+        "context": surroundings(target, findings),
     })

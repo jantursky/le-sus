@@ -28,7 +28,10 @@ export function backdrop(host) {
   let busy = false;
   const pointer = { x: -999, y: -999 };
 
-  function pick() {
+  // A free spot for `text`: clear of the page's content and of the marks already placed.
+  function pick(text = "", self) {
+    const half = text.length * 3.6;
+    const crowds = (spot) => marks.some((m) => m !== self && Math.abs(m.y - spot.y) < GAP && Math.abs(m.x - spot.x) < half + m.text.length * 3.6 + 12);
     const box = host.getBoundingClientRect();
     const taken = [...host.querySelectorAll(CLEAR)].map((node) => node.getBoundingClientRect()).filter((r) => r.width);
     let spot;
@@ -36,7 +39,7 @@ export function backdrop(host) {
       spot = { x: Math.floor(Math.random() * (width / GAP)) * GAP + GAP / 2, y: Math.floor(Math.random() * (height / GAP)) * GAP + GAP / 2 };
       const x = spot.x + box.left;
       const y = spot.y + box.top;
-      if (!taken.some((r) => x > r.left - 64 && x < r.right + 64 && y > r.top - 24 && y < r.bottom + 40)) return spot;
+      if (!crowds(spot) && !taken.some((r) => x > r.left - 64 && x < r.right + 64 && y > r.top - 24 && y < r.bottom + 40)) return spot;
     }
     return { x: -999, y: -999 };
   }
@@ -48,10 +51,12 @@ export function backdrop(host) {
     canvas.width = width * ratio;
     canvas.height = height * ratio;
     paint.setTransform(ratio, 0, 0, ratio, 0, 0);
-    marks = Array.from({ length: Math.round((width * height) / 11000) }, (_, index) => {
+    marks = [];
+    for (let index = 0; index < Math.round((width * height) / 11000); index += 1) {
       const flag = index % 3 === 0;
-      return { ...pick(), flag, text: any(flag ? FLAGS : MARKS), phase: Math.random() * 6.3, speed: 0.8 + Math.random() * 1.4 };
-    });
+      const text = any(flag ? FLAGS : MARKS);
+      marks.push({ ...pick(text), flag, text, phase: Math.random() * 6.3, speed: 0.4 + Math.random() * 0.7 });
+    }
     draw();
   }
 
@@ -63,9 +68,11 @@ export function backdrop(host) {
         const near = Math.max(0, 1 - Math.hypot(x - pointer.x, y - pointer.y) / 150);
         // Quieter behind the headline and the intake, which sit in the middle.
         const edge = Math.min(1, Math.hypot((x - width / 2) / (width * 0.42), (y - height / 2) / (height * 0.5)));
-        const strength = Math.max(0, wave / 3) * (0.25 + 0.75 * edge) + near;
-        const dot = 1 + strength * 3.5;
-        paint.fillStyle = near > 0.4 ? "#c4f0ff" : `rgba(86, 112, 255, ${0.28 + Math.min(strength, 1) * 0.65})`;
+        const strength = Math.max(0, wave / 3) * (0.25 + 0.75 * edge);
+        // The pointer only lifts the dots a little, so they never compete with the text in front.
+        const lift = near * near;
+        const dot = 1 + strength * 3.5 + lift * 1.2;
+        paint.fillStyle = `rgba(${86 + lift * 50}, ${112 + lift * 60}, 255, ${0.28 + Math.min(strength, 1) * 0.65 * (1 - lift) + lift * 0.3})`;
         paint.fillRect(x - dot / 2, y - dot / 2, dot, dot);
       }
     }
@@ -76,15 +83,19 @@ export function backdrop(host) {
       const wave = Math.sin(time * 1.6 * mark.speed + mark.phase);
       // Each time a mark has faded out it comes back somewhere else as something else.
       if (wave <= 0) mark.spent = true;
-      else if (mark.spent) Object.assign(mark, pick(), { spent: false, text: any(mark.flag ? FLAGS : MARKS) });
+      else if (mark.spent) {
+        const text = any(mark.flag ? FLAGS : MARKS);
+        Object.assign(mark, pick(text, mark), { spent: false, text });
+      }
       if (wave <= 0) continue;
       const edge = Math.min(1, Math.hypot((mark.x - width / 2) / (width * 0.4), (mark.y - height / 2) / (height * 0.55)));
-      const shade = wave * (0.2 + 0.6 * edge);
+      // Kept faint: the words are atmosphere, the page in front is what gets read.
+      const shade = wave * (0.1 + 0.32 * edge);
       paint.fillStyle = mark.flag ? `rgba(${ALARMS.has(mark.text) ? "255, 138, 128" : "255, 176, 92"}, ${shade})` : `rgba(196, 240, 255, ${shade * 0.8})`;
       if (mark.flag) {
         const half = paint.measureText(mark.text).width / 2 + 6;
         paint.save();
-        paint.fillStyle = `rgba(9, 35, 79, ${wave * edge})`;
+        paint.fillStyle = `rgba(9, 35, 79, ${wave * edge * 0.7})`;
         paint.fillRect(mark.x - half, mark.y - 10, half * 2, 20);
         paint.restore();
       }
@@ -92,12 +103,12 @@ export function backdrop(host) {
     }
     for (const caught of catches) {
       const age = caught.age / 2200;
-      const fade = Math.sin(Math.min(age, 1) * Math.PI);
+      const fade = Math.sin(Math.min(age, 1) * Math.PI) * 0.5;
       paint.strokeStyle = `rgba(255, 158, 44, ${fade})`;
       paint.fillStyle = paint.strokeStyle;
-      paint.lineWidth = 2;
+      paint.lineWidth = 1.5;
       paint.beginPath();
-      paint.arc(caught.x, caught.y, 16 + (1 - Math.min(age * 3, 1)) * 28, 0, 6.3);
+      paint.arc(caught.x, caught.y, 16 + (1 - Math.min(age * 2, 1)) * 14, 0, 6.3);
       paint.stroke();
       paint.beginPath();
       paint.moveTo(caught.x + 12, caught.y + 12);
@@ -121,7 +132,7 @@ export function backdrop(host) {
     next -= passed;
     if (next <= 0) {
       catches.push({ ...pick(), text: any(FLAGS), age: 0 });
-      next = busy ? 260 : 1200;
+      next = busy ? 260 : 2600;
     }
     catches = catches.filter((caught) => (caught.age += passed) < 2200);
     draw();

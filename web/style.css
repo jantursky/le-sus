@@ -78,8 +78,25 @@ h1 { text-shadow: 0 0 24px var(--navy); }
 .drop-title { font: 600 36px/40px var(--serif); text-wrap: balance; }
 .drop-hint { font-size: 14px; line-height: 20px; color: #262626; }
 .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
-.option { display: flex; gap: 8px; align-items: flex-start; text-align: left; font-size: 12px; line-height: 16px; color: #262626; max-width: 520px; padding-top: 4px; position: relative; }
-.option input { margin: 0; accent-color: var(--orange); }
+.option { display: flex; gap: 16px; align-items: flex-start; text-align: left; font-size: 12px; line-height: 16px; color: #262626; max-width: 520px; margin-top: 4px; padding: 12px 16px; position: relative; cursor: pointer; background: var(--mint); border: 1px solid #8b93a5; border-radius: 8px; transition: background-color 500ms var(--ease), border-color 500ms var(--ease), transform 500ms var(--ease); }
+.option:hover { border-color: #000000; }
+.option:active { transform: translateY(1px); }
+.option:has(.switch:checked) { background: #fdf1e0; border-color: var(--orange); }
+.option-text { display: grid; gap: 4px; }
+.option-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; line-height: 20px; font-weight: 600; color: #000000; }
+.state { font: 500 12px/16px var(--mono); text-transform: uppercase; padding: 0 8px; border-radius: 9999px; border: 1px solid #8b93a5; background: #ffffff; transition: background-color 500ms var(--ease), border-color 500ms var(--ease); }
+.state::after { content: "Off"; }
+.switch:checked ~ .option-text .state { background: var(--orange); border-color: var(--orange); }
+.switch:checked ~ .option-text .state::after { content: "On"; }
+/* A checkbox drawn as a switch: the knob slides over and a tick draws itself. */
+.switch { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 48px; height: 28px; margin: 0; border-radius: 9999px; border: 2px solid #59627a; background: #ffffff; cursor: pointer; transition: background-color 500ms var(--ease), border-color 500ms var(--ease); }
+.switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 9999px; background: #59627a; transition: transform 600ms var(--ease), width 300ms var(--ease), background-color 500ms var(--ease); }
+.switch::after { content: ""; position: absolute; top: 6px; left: 29px; width: 5px; height: 9px; border: solid #000000; border-width: 0 2px 2px 0; opacity: 0; transform: rotate(-45deg) scale(0); transition: opacity 300ms var(--ease), transform 500ms var(--ease); }
+.switch:active::before { width: 24px; }
+.switch:checked { background: var(--orange); border-color: var(--orange); }
+.switch:checked::before { transform: translateX(20px); background: #ffffff; }
+.switch:checked:active::before { transform: translateX(16px); }
+.switch:checked::after { opacity: 1; transform: rotate(45deg) scale(1); transition-delay: 200ms; }
 
 .dragging .drop { transform: scale(1.03); background: var(--sky); outline-width: 16px; box-shadow: 0 0 0 17px var(--orange); }
 .dragging .ants rect { stroke: var(--navy); animation: march 600ms linear infinite; }
@@ -192,6 +209,16 @@ button[aria-pressed="true"] { background: var(--text); border-color: var(--text)
 .explain summary { cursor: pointer; font-size: 14px; line-height: 20px; }
 .explain pre { max-height: 320px; overflow: auto; margin-top: 8px; }
 .key { display: grid; gap: 8px; }
+.verify { display: grid; gap: 8px; margin-top: 8px; padding: 16px; border: 1px solid var(--steel); border-radius: 4px; min-width: 0; }
+.agree { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+.key .agree { font: 400 14px/20px var(--sans); text-transform: none; }
+.key .agree .switch { width: 48px; padding: 0; border: 2px solid #9a9a9a; border-radius: 9999px; background: #ffffff; }
+.key .agree .switch:checked { background: var(--orange); border-color: var(--orange); }
+.opinion { display: grid; gap: 4px; padding: 16px; border-radius: 8px; border: 2px dashed var(--steel); font-size: 14px; line-height: 20px; animation: rise 600ms var(--ease) backwards; }
+.opinion-label { font: 600 12px/16px var(--mono); text-transform: uppercase; }
+.opinion.likely_malicious { border-color: #e5352b; }
+.opinion.likely_malicious .opinion-label { color: var(--high); }
+.opinion-check { color: var(--muted); }
 .key label { font: 500 12px/16px var(--mono); text-transform: uppercase; }
 .key input { min-width: 0; font: inherit; padding: 8px 12px; border-radius: 4px; border: 1px solid #9a9a9a; background: #000000; color: #ffffff; }
 .key button.solid { background: #ffffff; border-color: #ffffff; color: #000000; }

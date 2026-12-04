@@ -95,7 +95,7 @@ python3 -I skills/le-sus/scripts/le_sus.py project.zip --online --format json
 
 `web/` is a static page that runs the same scanner in the browser with [Pyodide](https://pyodide.org/). Files are not uploaded.
 
-Optionally, Claude explains the findings. This needs your own Anthropic API key, which stays in the tab. The browser sends the findings (rules, file paths, quoted lines with common secret shapes masked) straight to `api.anthropic.com`, and the page shows that data before you send it.
+Optionally, Claude gives a second opinion: it explains the findings, or checks the serious ones against up to 10 masked lines around each, which are sent only after you agree. This needs your own Anthropic API key, which stays in the tab. The browser sends the findings (rules, file paths, quoted lines with common secret shapes masked) straight to `api.anthropic.com`, and the page shows that data before you send it.
 
 ```sh
 python3 web/build.py --serve
