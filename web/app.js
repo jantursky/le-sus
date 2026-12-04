@@ -20,7 +20,7 @@ const CHECKS = [
   ["Disguised or risky code", "1", "Code that a reader is likely to miss, or that builds and runs commands."],
   ["Starts by itself", "36", "Can run without you asking, for example on install or when the folder is opened."],
   ["Loaders and data theft", "7", "Moves code or data in a way that can hand control or secrets to someone else."],
-  ["Dependencies", "4", "Where packages come from, which ones you get and what the registry says about them."],
+  ["Dependencies and origin", "48", "Where the code and its packages come from, and what is known about that place."],
   ["Secrets", "2", "A credential or registry setting. It may be leaked or planted. Do not try it."],
   ["Agent instructions", "5", "Text that coding agents may read as instructions. Treat it as data."],
 ];
@@ -64,6 +64,7 @@ function start() {
   worker = new Worker("worker.js", { type: "module" });
   worker.onmessage = ({ data }) => {
     if (data.type === "scanning") $("stage-title").textContent = `Inspecting ${label}`;
+    if (data.type === "progress") $("stage-title").textContent = data.text;
     if (data.type === "done") settle(data);
     if (data.type === "failed") fail(data.message);
   };
@@ -156,9 +157,17 @@ function element(tag, className, text) {
   return node;
 }
 
-// What was checked and how it differs from the release before, for a package looked up by name.
-function describe(about) {
-  $("package-card").hidden = !about;
+// What was fetched by name or link, above its findings.
+function describe({ package: about, repository }) {
+  $("package-card").hidden = !about && !repository;
+  $("package-changes").replaceChildren();
+  if (repository) {
+    $("package-name").textContent = repository.name;
+    const known = repository.commit
+      ? `GitHub, ${repository.ref} at ${repository.commit.slice(0, 12)} of ${repository.committed}. Created ${repository.created}, owner's account ${repository.owner_created || "unknown"}, ${plural(repository.stars, "star")}.`
+      : "GitHub. The repository could not be read.";
+    $("package-meta").textContent = repository.fork_of ? `${known} Fork of ${repository.fork_of}.` : known;
+  }
   if (!about) return;
   $("package-name").textContent = about.version ? `${about.name} ${about.version}` : about.name;
   const where = about.ecosystem === "npm" ? "npm" : "PyPI";
@@ -187,7 +196,7 @@ function finish({ report, markdown: text, context }) {
   const online = report.coverage.online;
   $("verdict-meta").textContent = `${report.coverage.analyzed} text files read + online lookups ${online}`;
 
-  describe(report.package);
+  describe(report);
   show(report.findings);
 
   offer(report, context ?? []);
@@ -494,8 +503,10 @@ $("package-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const target = $("package").value.trim();
   if (busy || !target) return;
-  label = /^(npm|pypi):/.test(target) ? target : `npm:${target}`;
-  launch({ package: label }, [label], "Loading the scanner and downloading the package");
+  if (/^(npm:|pypi:|github:|https:\/\/github\.com\/)/.test(target)) label = target;
+  else if (/^(www\.)?github\.com\//.test(target)) label = `https://${target.replace(/^www\./, "")}`;
+  else label = `npm:${target}`;
+  launch({ named: label }, [label], "Loading the scanner and fetching what you named");
 });
 
 // files: [{path, file}]. A lone file is scanned as a file, a folder as a folder.

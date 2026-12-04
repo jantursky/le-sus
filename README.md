@@ -90,6 +90,15 @@ python3 -I skills/le-sus/scripts/le_sus.py pypi:requests
 
 Without a version the latest one is checked. The archives are downloaded from the registry, verified against its checksum and read without installing, building or extracting; for PyPI that is up to four builds, sources and portable wheels first, and a release with more is reported as incomplete. The release is compared with the one before it (`--against <version>` picks another), and findings that were not there are marked. Naming a package contacts the registry and OSV with its name; npm dependencies are looked up too. A quiet result covers the published text files, not what the dependencies contain.
 
+### Check a GitHub repository before cloning it
+
+```sh
+python3 -I skills/le-sus/scripts/le_sus.py https://github.com/owner/repository
+python3 -I skills/le-sus/scripts/le_sus.py github:owner/repository@branch-or-tag
+```
+
+No git and no clone. The commit's own file list is read and each file downloaded and checked against it, because GitHub's ZIP leaves out whatever the repository marks `export-ignore`. The files are held in memory under their exact names and never written to disk. Requests are anonymous, so only public repositories work and GitHub's hourly limit applies. History is not read. Up to 3,000 files and 60 MiB; anything left out makes the result incomplete.
+
 ### Online checks for a project
 
 `--online` sends the names of declared npm packages to the public registry, and names with locked versions to [OSV](https://osv.dev/).

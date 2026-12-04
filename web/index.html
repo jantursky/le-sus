@@ -42,7 +42,7 @@
           <svg class="ants" aria-hidden="true"><rect x="1" y="1" rx="4"></rect></svg>
           <div class="tabs" role="tablist" aria-label="What to check">
             <button id="tab-files" type="button" role="tab" aria-selected="true" aria-controls="pane-files">Files</button>
-            <button id="tab-package" type="button" role="tab" aria-selected="false" aria-controls="pane-package" tabindex="-1">Package by name</button>
+            <button id="tab-package" type="button" role="tab" aria-selected="false" aria-controls="pane-package" tabindex="-1">Name or link</button>
           </div>
           <div class="intake" aria-hidden="true">
             <svg viewBox="0 0 120 88" width="120" height="88">
@@ -72,16 +72,16 @@
               </label>
             </div>
             <div id="pane-package" class="pane off" role="tabpanel" aria-labelledby="tab-package">
-              <p class="drop-title">Check a package before you install it</p>
-              <p class="drop-hint">From npm or PyPI, compared with the release before.</p>
+              <p class="drop-title">Check it before you fetch it</p>
+              <p class="drop-hint">An npm or PyPI package, or a public GitHub repository.</p>
               <form id="package-form" class="by-name">
-                <label for="package" class="unseen">Package to check</label>
+                <label for="package" class="unseen">Package name or repository link</label>
                 <div>
-                  <input id="package" type="text" placeholder="npm:left-pad or pypi:six" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-                  <button id="package-send" type="submit" class="solid">Check package</button>
+                  <input id="package" type="text" placeholder="npm:left-pad or a GitHub link" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+                  <button id="package-send" type="submit" class="solid">Check</button>
                 </div>
               </form>
-              <p class="pane-note">The name goes to its registry and to api.osv.dev. The package is downloaded and read here. Nothing is installed.</p>
+              <p class="pane-note">Your browser asks npm, PyPI or GitHub for it, and looks up names and versions in api.osv.dev. It is read here and nothing is installed.</p>
             </div>
           </div>
         </section>
@@ -214,6 +214,7 @@
         <div><dt>Scan</dt><dd>Nothing from your files</dd><dd class="to ok">Nowhere</dd></div>
         <div><dt>Tick online checks</dt><dd>Package names and locked versions</dd><dd class="to">registry.npmjs.org, api.osv.dev</dd></div>
         <div><dt>Check a package by name</dt><dd>The package name, version and its dependency names</dd><dd class="to">registry.npmjs.org or pypi.org, api.osv.dev</dd></div>
+        <div><dt>Check a GitHub link</dt><dd>The repository name, then its dependency names and versions</dd><dd class="to">github.com, registry.npmjs.org, api.osv.dev</dd></div>
         <div><dt>Ask Claude to explain</dt><dd>Findings with masked quotes, using your key</dd><dd class="to">api.anthropic.com</dd></div>
         <div><dt>Ask Claude to verify</dt><dd>The same, plus up to 10 masked lines around serious findings, only after you tick the box</dd><dd class="to">api.anthropic.com</dd></div>
       </dl>

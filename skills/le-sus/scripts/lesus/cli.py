@@ -2,25 +2,25 @@ import argparse
 import os
 import sys
 import time
-from typing import Dict, List, Optional
+from typing import Dict, Iterable, List, Optional
 
-from . import __version__, follow, osv, package, registry, report
+from . import __version__, follow, github, osv, package, registry, report
 from .analyzers import agents, analyze
 from .model import EXIT_CODES, Coverage, Finding, Source, printable, verdict
 from .private import Plan
-from .walker import exists_inside, read_inside, walk
+from .walker import DISK, exists_inside, read_inside, walk
 
 MAX_MENTIONED = 200
 # Crafted files can be slow to match; past this the answer is "incomplete" rather than late.
 MAX_SECONDS = 120
 
 
-def _read(target: str, coverage: Coverage, findings: List[Finding], plan: Plan) -> None:
+def _read(target: str, coverage: Coverage, findings: List[Finding], plan: Plan, fs=DISK) -> None:
     analyzed = set()
     mentioned: List[List[str]] = []
     triggered: Dict[str, str] = {}
     deadline = time.monotonic() + MAX_SECONDS
-    for source in walk(target, coverage, findings):
+    for source in walk(target, coverage, findings, fs):
         if time.monotonic() > deadline:
             coverage.skip("time limit reached, this and later files not analyzed", source.path, incomplete=True)
             break
@@ -34,8 +34,8 @@ def _read(target: str, coverage: Coverage, findings: List[Finding], plan: Plan) 
         for path in references[: follow.MAX_REFERENCES]:
             triggered.setdefault(path, source.path)
         plan.read(source)
-    _follow(target, triggered, analyzed, findings, coverage)
-    _read_mentioned(target, mentioned, analyzed, findings, coverage)
+    _follow(target, triggered, analyzed, findings, coverage, fs)
+    _read_mentioned(target, mentioned, analyzed, findings, coverage, fs)
 
 
 def _analyze(source: Source, findings: List[Finding], coverage: Coverage) -> None:
@@ -52,18 +52,40 @@ def _mentions(source: Source, coverage: Coverage) -> List[List[str]]:
     return found
 
 
-def investigate(target: str, online: bool = False, get=registry.fetch, send=osv.post):
+def investigate(target: str, online: bool = False, get=registry.fetch, send=osv.post, fs=DISK):
     """`get` and `send` do the online requests; hosts without sockets supply their own."""
     coverage = Coverage()
     findings: List[Finding] = []
     plan = Plan()
-    _read(target, coverage, findings, plan)
+    _read(target, coverage, findings, plan, fs)
     if online:
         wanted, locked = plan.decide(coverage)
         findings.extend(registry.check(wanted, coverage, get, locked=locked))
         findings.extend(osv.check(locked, coverage, send))
     # A file read in two encodings must not report the same thing twice.
     return list(dict.fromkeys(findings)), coverage
+
+
+def referenced(target: str, fs=DISK, also: Iterable[str] = ()) -> List[str]:
+    """Paths inside a folder that triggers or agent instructions point at.
+
+    Hosts that fetch a target file by file ask this, to get what dependency folders would hide.
+    `also` names files from those folders already fetched, so that their own pointers are followed.
+    """
+    wanted: List[str] = []
+
+    def sources():
+        yield from ((s, bool(agents.INSTRUCTIONS.search(s.path))) for s in walk(target, Coverage(), [], fs))
+        for path in also:
+            # Reached through a pointer, so a text among them is instructions as well.
+            yield from ((s, s.path.lower().endswith((".md", ".mdc", ".txt"))) for s in read_inside(target, path, Coverage(), [], fs))
+
+    for source, instructs in sources():
+        for path in follow.references(source):
+            wanted.extend(path + ending for ending in follow.RESOLUTIONS)
+        if instructs:
+            wanted.extend(p for places in follow.mentions(source) for p in places)
+    return wanted
 
 
 def online_plan(target: str):
@@ -75,16 +97,16 @@ def online_plan(target: str):
     return wanted, locked, coverage
 
 
-def _follow(target, triggered, analyzed, findings, coverage) -> None:
+def _follow(target, triggered, analyzed, findings, coverage, fs=DISK) -> None:
     """Read what triggers start, even in skipped folders; say so when that is impossible."""
     for path, origin in sorted(triggered.items()):
         candidates = [path + ending for ending in follow.RESOLUTIONS]
         if any(c in analyzed for c in candidates):
             continue
         sources: List[Source] = []
-        if os.path.isdir(target):
-            found = next((c for c in candidates if exists_inside(target, c)), path)
-            sources = list(read_inside(target, found, coverage, findings))
+        if fs.isdir(target):
+            found = next((c for c in candidates if exists_inside(target, c, fs)), path)
+            sources = list(read_inside(target, found, coverage, findings, fs))
         for source in sources:
             analyzed.add(source.path)
             _analyze(source, findings, coverage)
@@ -93,16 +115,16 @@ def _follow(target, triggered, analyzed, findings, coverage) -> None:
             coverage.incomplete = True
 
 
-def _read_mentioned(target, mentioned, analyzed, findings, coverage) -> None:
+def _read_mentioned(target, mentioned, analyzed, findings, coverage, fs=DISK) -> None:
     """Files that agent instructions point at are instructions too. Missing ones are ordinary in prose."""
-    if not os.path.isdir(target):
+    if not fs.isdir(target):
         return
     queue = list(mentioned)
     done = set()
     position = 0
     while position < len(queue):
         for path in queue[position]:
-            if path in done or not exists_inside(target, path):
+            if path in done or not exists_inside(target, path, fs):
                 continue
             if len(done) == MAX_MENTIONED:
                 coverage.skip("instruction reference limit reached", path, incomplete=True)
@@ -111,7 +133,7 @@ def _read_mentioned(target, mentioned, analyzed, findings, coverage) -> None:
             fresh = path not in analyzed
             # A file seen during the walk only needs the extra instruction checks.
             sink, notes = (coverage, findings) if fresh else (Coverage(), [])
-            for source in read_inside(target, path, sink, notes):
+            for source in read_inside(target, path, sink, notes, fs):
                 if fresh:
                     analyzed.add(path)
                     _analyze(source, findings, coverage)
@@ -124,7 +146,8 @@ def _read_mentioned(target, mentioned, analyzed, findings, coverage) -> None:
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="le-sus", description="Investigate a repo, folder, file or archive without running it.")
-    parser.add_argument("target", help="a folder, file or archive, or a published package as npm:name[@version] or pypi:name[==version]")
+    parser.add_argument("target", help="a folder, file or archive, a published package as npm:name[@version] or pypi:name[==version], "
+                        "or a public GitHub repository as https://github.com/owner/repo or github:owner/repo[@ref]")
     parser.add_argument("--against", default="", help="for a package: the earlier version to compare with (default: the release before)")
     parser.add_argument("--online", action="store_true", help="check npm packages against the public registry and OSV (sends names and locked versions)")
     parser.add_argument("--format", choices=("markdown", "json"), default="markdown")
@@ -132,24 +155,27 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
     named = package.is_package(args.target)
-    if not named and not os.path.exists(args.target):
+    linked = github.is_repository(args.target)
+    if not (named or linked) and not os.path.exists(args.target):
         print("le-sus: target not found", file=sys.stderr)
         return 64
     if args.against and not named:
         print("le-sus: --against is only for npm: and pypi: targets", file=sys.stderr)
         return 64
     try:
-        summary = None
+        summary = repository = None
+        shown = args.target
         if named:
-            # Naming a package is asking for it: this contacts the registry and OSV.
+            # Naming a package or a repository is asking for it: this contacts where it is published.
             findings, coverage, summary = package.investigate(args.target, args.against)
-            shown = args.target
+        elif linked:
+            findings, coverage, repository = github.investigate(args.target, args.online)
         else:
             findings, coverage = investigate(args.target, args.online)
             shown = os.path.abspath(args.target)
         render = report.to_json if args.format == "json" else report.to_markdown
-        text = render(shown, findings, coverage, summary)
-    except package.BadSpec as error:
+        text = render(shown, findings, coverage, summary, repository)
+    except (package.BadSpec, github.BadSpec) as error:
         print("le-sus: %s" % error, file=sys.stderr)
         return 64
     except Exception as error:  # a crash must never look like a verdict

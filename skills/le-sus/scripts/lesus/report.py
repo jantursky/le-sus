@@ -11,13 +11,17 @@ def ordered(findings: List[Finding]) -> List[Finding]:
     return sorted(findings, key=lambda f: (SEVERITIES.index(f.severity), f.rule, f.path, f.line))
 
 
-def to_json(target: str, findings: List[Finding], coverage: Coverage, package: Optional[dict] = None) -> str:
+def to_json(
+    target: str, findings: List[Finding], coverage: Coverage, package: Optional[dict] = None, repository: Optional[dict] = None
+) -> str:
     clean = [dict(asdict(f), path=printable(f.path, 400, secrets=False)) for f in ordered(findings)]
     seen = asdict(coverage)
     seen["skipped"] = {k: [printable(p, 400, secrets=False) for p in v] for k, v in coverage.skipped.items()}
     result = {"target": printable(target, 400, secrets=False), "verdict": verdict(findings, coverage), "findings": clean, "coverage": seen}
     if package is not None:
         result["package"] = package
+    if repository is not None:
+        result["repository"] = repository
     return json.dumps(result, indent=2)
 
 
@@ -39,7 +43,25 @@ def _package(package: dict) -> List[str]:
     return lines + [""]
 
 
-def to_markdown(target: str, findings: List[Finding], coverage: Coverage, package: Optional[dict] = None) -> str:
+def _repository(about: dict) -> List[str]:
+    name = printable(about["name"], 150)
+    if not about.get("commit"):
+        return ["## Repository", "", "- `%s`: not read" % name, ""]
+    lines = [
+        "## Repository",
+        "",
+        "- `%s` at `%s`, commit `%s` of %s" % (name, printable(about["ref"], 250), about["commit"][:12], printable(about.get("committed") or "unknown date", 10)),
+        "- Created %s, owner's account %s, %d star(s), %d file(s) listed"
+        % (printable(about.get("created") or "unknown", 10), printable(about.get("owner_created") or "unknown", 10), about.get("stars", 0), about.get("files_listed", 0)),
+    ]
+    if about.get("fork_of"):
+        lines.append("- Fork of `%s`" % printable(about["fork_of"], 150))
+    return lines + [""]
+
+
+def to_markdown(
+    target: str, findings: List[Finding], coverage: Coverage, package: Optional[dict] = None, repository: Optional[dict] = None
+) -> str:
     lines = [
         "# Le Sus report",
         "",
@@ -51,6 +73,8 @@ def to_markdown(target: str, findings: List[Finding], coverage: Coverage, packag
     ]
     if package is not None:
         lines += _package(package)
+    if repository is not None:
+        lines += _repository(repository)
     lines += ["## Findings", ""]
     if not findings:
         lines.append("None of the known indicators matched. This does not show the target is safe.")

@@ -15,9 +15,7 @@ import os
 import re
 import tempfile
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -129,19 +127,7 @@ def allowed(url: str) -> bool:
 
 def download(url: str, limit: int) -> bytes:
     """Anonymous, and only ever to the public registries."""
-    if not allowed(url):
-        raise ValueError("address outside the public registry")
-    request = urllib.request.Request(url, headers={"User-Agent": "le-sus"})
-    try:
-        with registry.open_url(request, HOSTS, 30) as response:
-            body = response.read(limit + 1)
-    except urllib.error.HTTPError as error:
-        if error.code == 404:
-            raise registry.Missing(url) from error
-        raise
-    if len(body) > limit:
-        raise ValueError("download larger than %d MiB" % (limit // (1024 * 1024)))
-    return body
+    return registry.read_url(url, HOSTS, limit)
 
 
 def _dict(value) -> dict:

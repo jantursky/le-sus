@@ -1,14 +1,16 @@
 """Reads a file, folder or archive into memory without writing or following links."""
 import bz2
 import gzip
+import io
 import lzma
 import os
+import posixpath
 import re
 import stat
 import tarfile
 import zipfile
 import zlib
-from typing import Iterator, List
+from typing import Dict, Iterable, Iterator, List
 
 from .model import Coverage, Finding, Source
 
@@ -38,8 +40,117 @@ GIT_OWN = re.compile(r"^(?:HEAD|config|description|index|packed-refs|shallow|gc\
 GIT_HEAD = re.compile(rb"^(?:ref: |[0-9a-f]{40})")
 
 
+class Disk:
+    """Folders as the operating system has them."""
+
+    join = staticmethod(os.path.join)
+
+    @staticmethod
+    def relpath(path: str, start: str) -> str:
+        return os.path.relpath(path, start).replace(os.sep, "/")
+
+    walk = staticmethod(os.walk)
+    lstat = staticmethod(os.lstat)
+    islink = staticmethod(os.path.islink)
+    isdir = staticmethod(os.path.isdir)
+    isfile = staticmethod(os.path.isfile)
+    lexists = staticmethod(os.path.lexists)
+    listdir = staticmethod(os.listdir)
+    realpath = staticmethod(os.path.realpath)
+
+    @staticmethod
+    def open(path: str):
+        return open(path, "rb")
+
+
+class Memory:
+    """A folder that exists only here, for files that must never be written under names someone else chose.
+
+    Names are kept exactly, so two that differ only in spelling stay two on every machine.
+    """
+
+    # Always slash separated, so no name means something to the machine doing the reading.
+    root = "/le-sus-memory"
+    join = staticmethod(posixpath.join)
+    relpath = staticmethod(posixpath.relpath)
+
+    class _Info:
+        def __init__(self, mode: int, size: int) -> None:
+            self.st_mode, self.st_size = mode, size
+
+    def __init__(self, files: Dict[str, bytes], folders: Iterable[str] = ()) -> None:
+        self.files = files
+        self.tree: Dict[str, tuple] = {"": (set(), set())}
+        for folder in folders:
+            self._folder(folder)
+        for path in files:
+            parent, _, name = path.rpartition("/")
+            self._folder(parent)[1].add(name)
+
+    def _folder(self, path: str) -> tuple:
+        missing = []
+        while path not in self.tree:
+            missing.append(path)
+            path = path.rpartition("/")[0]
+        for child in reversed(missing):
+            parent, _, name = child.rpartition("/")
+            self.tree[parent][0].add(name)
+            self.tree[child] = (set(), set())
+        return self.tree[missing[0] if missing else path]
+
+    def _key(self, path: str) -> str:
+        path = posixpath.normpath(path)
+        if path != self.root and not path.startswith(self.root + "/"):
+            return ".."
+        return path[len(self.root) :].strip("/")
+
+    def walk(self, top: str, onerror=None):
+        stack = [top]
+        while stack:
+            current = stack.pop()
+            entry = self.tree.get(self._key(current))
+            if entry is None:
+                continue
+            dirs, files = sorted(entry[0]), sorted(entry[1])
+            yield current, dirs, files
+            stack.extend(self.join(current, name) for name in reversed(dirs))
+
+    def isfile(self, path: str) -> bool:
+        return self._key(path) in self.files
+
+    def isdir(self, path: str) -> bool:
+        return self._key(path) in self.tree
+
+    def lexists(self, path: str) -> bool:
+        return self.isfile(path) or self.isdir(path)
+
+    def islink(self, path: str) -> bool:
+        return False
+
+    def realpath(self, path: str) -> str:
+        return posixpath.normpath(path)
+
+    def listdir(self, path: str) -> List[str]:
+        dirs, files = self.tree.get(self._key(path), (set(), set()))
+        return sorted(dirs | files)
+
+    def lstat(self, path: str):
+        if self.isfile(path):
+            return self._Info(stat.S_IFREG, len(self.files[self._key(path)]))
+        if self.isdir(path):
+            return self._Info(stat.S_IFDIR, 0)
+        raise FileNotFoundError(path)
+
+    def open(self, path: str):
+        return io.BytesIO(self.files[self._key(path)])
+
+
+DISK = Disk()
+
+
 class Budget:
-    def __init__(self, notes: List[Finding]) -> None:
+    def __init__(self, notes: List[Finding], fs=DISK) -> None:
+        self.fs = fs
         self.notes = notes
         self.bytes = 0
         self.files = 0
@@ -50,10 +161,10 @@ class Budget:
         return self.bytes <= MAX_TOTAL and self.files <= MAX_FILES
 
 
-def walk(target: str, coverage: Coverage, notes: List[Finding]) -> Iterator[Source]:
+def walk(target: str, coverage: Coverage, notes: List[Finding], fs=DISK) -> Iterator[Source]:
     """Yield the text of a target. Observations made while reading go into `notes`."""
-    budget = Budget(notes)
-    if os.path.isdir(target):
+    budget = Budget(notes, fs)
+    if fs.isdir(target):
         yield from _folder(target, coverage, budget)
     elif target.lower().endswith(ARCHIVES):
         yield from _archive(target, coverage, budget)
@@ -64,21 +175,21 @@ def walk(target: str, coverage: Coverage, notes: List[Finding]) -> Iterator[Sour
         yield from _file(target, folder + "/" + name if folder.startswith(".") else name, coverage, budget)
 
 
-def exists_inside(root: str, relative: str) -> bool:
-    full = os.path.join(root, relative)
-    return os.path.isfile(full) and _within(root, full)
+def exists_inside(root: str, relative: str, fs=DISK) -> bool:
+    full = fs.join(root, relative)
+    return fs.isfile(full) and _within(root, full, fs)
 
 
-def read_inside(root: str, relative: str, coverage: Coverage, notes: List[Finding]) -> Iterator[Source]:
+def read_inside(root: str, relative: str, coverage: Coverage, notes: List[Finding], fs=DISK) -> Iterator[Source]:
     """Read one file of a folder target, even from a skipped directory, never leaving the folder."""
-    full = os.path.join(root, relative)
-    if exists_inside(root, relative):
-        yield from _file(os.path.realpath(full), relative, coverage, Budget(notes))
+    full = fs.join(root, relative)
+    if exists_inside(root, relative, fs):
+        yield from _file(fs.realpath(full), relative, coverage, Budget(notes, fs))
 
 
-def _within(root: str, path: str) -> bool:
-    base = os.path.realpath(root)
-    return os.path.realpath(path).startswith(os.path.join(base, ""))
+def _within(root: str, path: str, fs=DISK) -> bool:
+    base = fs.realpath(root)
+    return fs.realpath(path).startswith(fs.join(base, ""))
 
 
 def _encoding(data: bytes) -> str:
@@ -130,8 +241,9 @@ def _decode(data: bytes, path: str, coverage: Coverage, notes: List[Finding]) ->
 
 
 def _file(full: str, shown: str, coverage: Coverage, budget: Budget) -> Iterator[Source]:
+    fs = budget.fs
     try:
-        info = os.lstat(full)
+        info = fs.lstat(full)
         if stat.S_ISLNK(info.st_mode):
             coverage.skip("symbolic link, not followed", shown, incomplete=True)
         elif not stat.S_ISREG(info.st_mode):
@@ -141,49 +253,51 @@ def _file(full: str, shown: str, coverage: Coverage, budget: Budget) -> Iterator
         elif not budget.take(info.st_size):
             coverage.skip("scan limit reached", shown, incomplete=True)
         else:
-            with open(full, "rb") as handle:
+            with fs.open(full) as handle:
                 yield from _decode(handle.read(MAX_FILE), shown, coverage, budget.notes)
     except OSError:
         coverage.skip("unreadable", shown, incomplete=True)
 
 
 def _folder(root: str, coverage: Coverage, budget: Budget) -> Iterator[Source]:
-    def failed(error: OSError) -> None:
-        coverage.skip("unreadable", os.path.relpath(error.filename or root, root), incomplete=True)
+    fs = budget.fs
 
-    for current, dirs, files in os.walk(root, onerror=failed):
-        relative = os.path.relpath(current, root).replace(os.sep, "/")
+    def failed(error: OSError) -> None:
+        coverage.skip("unreadable", fs.relpath(error.filename or root, root), incomplete=True)
+
+    for current, dirs, files in fs.walk(root, onerror=failed):
+        relative = fs.relpath(current, root)
         prefix = "" if relative == "." else relative + "/"
-        if ".git" in dirs and (current == root or _has_head(os.path.join(current, ".git"))):
+        if ".git" in dirs and (current == root or _has_head(fs.join(current, ".git"), fs)):
             dirs.remove(".git")
-            yield from _git(os.path.join(current, ".git"), prefix + ".git/", coverage, budget)
-        if "HEAD" in files and "config" in files and "objects" in dirs and _has_head(current):
+            yield from _git(fs.join(current, ".git"), prefix + ".git/", coverage, budget)
+        if "HEAD" in files and "config" in files and "objects" in dirs and _has_head(current, fs):
             # A bare repository under any name: git honours its config and hooks too.
             yield from _git(current, prefix + "[bare]/.git/", coverage, budget, bare=True)
-            yield from _planted(os.path.join(current, "objects"), prefix + "objects/", coverage, budget)
+            yield from _planted(fs.join(current, "objects"), prefix + "objects/", coverage, budget)
             dirs[:] = [d for d in dirs if d not in ("objects", "hooks")]
             files = [f for f in files if f != "config"]
         for name in sorted(dirs):
-            full = os.path.join(current, name)
-            if os.path.islink(full):
-                coverage.skip("symbolic link, not followed", prefix + name, incomplete=not _within(root, full))
+            full = fs.join(current, name)
+            if fs.islink(full):
+                coverage.skip("symbolic link, not followed", prefix + name, incomplete=not _within(root, full, fs))
             elif name in SKIPPED_DIRS:
                 coverage.skip("dependency or build folder, not analyzed", prefix + name + "/", incomplete=True)
         dirs[:] = sorted(d for d in dirs if d not in SKIPPED_DIRS)
         for name in sorted(files):
-            full = os.path.join(current, name)
-            if os.path.islink(full):
-                coverage.skip("symbolic link, not followed", prefix + name, incomplete=not _within(root, full))
+            full = fs.join(current, name)
+            if fs.islink(full):
+                coverage.skip("symbolic link, not followed", prefix + name, incomplete=not _within(root, full, fs))
             else:
                 yield from _file(full, prefix + name, coverage, budget)
 
 
-def _has_head(git: str) -> bool:
-    head = os.path.join(git, "HEAD")
+def _has_head(git: str, fs=DISK) -> bool:
+    head = fs.join(git, "HEAD")
     try:
-        if not stat.S_ISREG(os.lstat(head).st_mode):
+        if not stat.S_ISREG(fs.lstat(head).st_mode):
             return False
-        with open(head, "rb") as handle:
+        with fs.open(head) as handle:
             return bool(GIT_HEAD.match(handle.read(100)))
     except OSError:
         return False
@@ -191,10 +305,11 @@ def _has_head(git: str) -> bool:
 
 def _planted(folder: str, prefix: str, coverage: Coverage, budget: Budget, top: bool = False) -> Iterator[Source]:
     """Scripts have no reason to sit among git's own files, and code can load them from there."""
-    if os.path.islink(folder):
+    fs = budget.fs
+    if fs.islink(folder):
         return
-    for current, dirs, files in os.walk(folder):
-        relative = os.path.relpath(current, folder).replace(os.sep, "/")
+    for current, dirs, files in fs.walk(folder):
+        relative = fs.relpath(current, folder)
         shown = prefix + ("" if relative == "." else relative + "/")
         if top and relative == ".":
             # Hooks and modules are read on their own; ref and log names may look like file names.
@@ -205,12 +320,13 @@ def _planted(folder: str, prefix: str, coverage: Coverage, budget: Budget, top: 
                 budget.notes.append(Finding("LS314", "medium", "Script stored inside a git directory, where git keeps none", shown + name))
             # Unknown files at the top are read too, since code can load them without an extension.
             if script or (top and relative == "." and not GIT_OWN.match(name)):
-                yield from _file(os.path.join(current, name), shown + name, coverage, budget)
+                yield from _file(fs.join(current, name), shown + name, coverage, budget)
 
 
 def _git(git: str, prefix: str, coverage: Coverage, budget: Budget, bare: bool = False) -> Iterator[Source]:
     """Only the parts of a git directory that can run commands."""
-    if os.path.islink(git) or os.path.isfile(git):
+    fs = budget.fs
+    if fs.islink(git) or fs.isfile(git):
         yield from _file(git, prefix.rstrip("/"), coverage, budget)
         return
     if not bare:
@@ -220,40 +336,40 @@ def _git(git: str, prefix: str, coverage: Coverage, budget: Budget, bare: bool =
         folder, shown = stack.pop()
         for name in ("config", "config.worktree", "commondir"):
             # A linked worktree has a commondir of its own; only the top one is odd.
-            path = os.path.join(folder, name)
-            if os.path.lexists(path):
+            path = fs.join(folder, name)
+            if fs.lexists(path):
                 yield from _file(path, shown + name, coverage, budget)
         for name in ("hooks", "modules", "worktrees"):
-            if os.path.islink(os.path.join(folder, name)):
+            if fs.islink(fs.join(folder, name)):
                 budget.notes.append(Finding("LS315", "medium", "Git takes configuration or hooks from elsewhere", shown + name))
                 coverage.skip("symbolic link, not followed", shown + name, incomplete=True)
-        worktrees = os.path.join(folder, "worktrees")
-        if os.path.isdir(worktrees) and not os.path.islink(worktrees):
+        worktrees = fs.join(folder, "worktrees")
+        if fs.isdir(worktrees) and not fs.islink(worktrees):
             try:
-                linked = sorted(os.listdir(worktrees))
+                linked = sorted(fs.listdir(worktrees))
             except OSError:
                 coverage.skip("unreadable", shown + "worktrees/", incomplete=True)
                 linked = []
             for name in linked:
-                path = os.path.join(worktrees, name, "config.worktree")
-                if os.path.lexists(path):
+                path = fs.join(worktrees, name, "config.worktree")
+                if fs.lexists(path):
                     yield from _file(path, shown + "worktrees/" + name + "/config.worktree", coverage, budget)
-        hooks = os.path.join(folder, "hooks")
-        if os.path.isdir(hooks) and not os.path.islink(hooks):
+        hooks = fs.join(folder, "hooks")
+        if fs.isdir(hooks) and not fs.islink(hooks):
             try:
-                names = sorted(os.listdir(hooks))
+                names = sorted(fs.listdir(hooks))
             except OSError:
                 coverage.skip("unreadable", shown + "hooks/", incomplete=True)
                 names = []
             for name in names:
                 if not name.endswith(".sample"):
-                    yield from _file(os.path.join(hooks, name), shown + "hooks/" + name, coverage, budget)
-        modules = os.path.join(folder, "modules")
-        if os.path.isdir(modules) and not os.path.islink(modules):
-            for current, dirs, files in os.walk(modules):
+                    yield from _file(fs.join(hooks, name), shown + "hooks/" + name, coverage, budget)
+        modules = fs.join(folder, "modules")
+        if fs.isdir(modules) and not fs.islink(modules):
+            for current, dirs, files in fs.walk(modules):
                 if "config" in files or "hooks" in dirs:
                     dirs[:] = []
-                    stack.append((current, shown + os.path.relpath(current, folder).replace(os.sep, "/") + "/"))
+                    stack.append((current, shown + fs.relpath(current, folder) + "/"))
     coverage.skip("git history and objects, not analyzed", prefix)
 
 

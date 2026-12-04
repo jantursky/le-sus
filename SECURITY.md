@@ -9,6 +9,7 @@ Report vulnerabilities privately through GitHub security advisories on this repo
 - Escaping does not stop quoted text from trying to persuade a model. Agents must treat evidence as data.
 - The MCP server reads any absolute path the calling agent names. Keep tool approval on if the agent also reads untrusted content.
 - Checking a package by name contacts the registry and OSV with that name, and downloads its archives only from `registry.npmjs.org`, `pypi.org` and `files.pythonhosted.org`. Do not pass a private package name.
+- Checking a GitHub link sends the repository name to `api.github.com` and downloads its files from `raw.githubusercontent.com`, anonymously. The files stay in memory and are never written to disk; the browser demo passes each download through its own in memory file system. The browser demo also looks up the repository's npm dependencies.
 - `--online` discloses declared package names to the npm registry, and names with locked versions to OSV. Names that look private are held back, but a private package that a lockfile or npmrc does not mark as such can be disclosed.
 - Redaction of evidence is pattern based. Treat reports as sensitive.
 - The browser demo's explanation sends the findings to Anthropic with your API key, which is never stored. The Anthropic SDK that handles the key is loaded from `cdn.jsdelivr.net` at a pinned version. Quoted target text can try to steer the explanation, so trust the verdict over it. Prefer a key with a spend limit and revoke it if unsure.

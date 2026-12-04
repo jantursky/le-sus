@@ -5,6 +5,11 @@ const MAX_FILE = 2 * 1024 * 1024;
 const MAX_TOTAL = 150 * 1024 * 1024;
 const MAX_METADATA = 150 * 1024 * 1024;
 const MAX_ARTIFACT = 60 * 1024 * 1024;
+const PARALLEL = 8;
+const REPOSITORY_TIME = 180000;
+const REQUEST_TIME = 30000;
+const ARCHIVE_TIME = 180000;
+const FOLLOW_ROUNDS = 10;
 const SKIPPED = new Set(["node_modules", ".venv", "venv", "__pycache__", ".next", ".codegraph"]);
 const ARCHIVE = /\.(zip|tar|tar\.gz|tgz|tar\.bz2|tar\.xz)$/i;
 
@@ -82,8 +87,8 @@ async function store(FS, files, used) {
 }
 
 // Registries only; the page's content security policy allows no other place.
-async function grab(url, limit) {
-  const response = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer" });
+async function grab(url, limit, time = ARCHIVE_TIME) {
+  const response = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(time) });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`the registry answered ${response.status}`);
   const parts = [];
@@ -128,6 +133,47 @@ async function checkPackage(pyodide, bridge, target) {
   return JSON.parse(bridge.package_examine(JSON.stringify(saved), JSON.stringify(failures), http));
 }
 
+// Fetches a batch of repository files, a few at a time, and hands each to the scanner's side.
+async function gather(pyodide, bridge, downloads, deadline) {
+  let next = 0;
+  let done = 0;
+  const one = async () => {
+    while (next < downloads.length) {
+      const position = next++;
+      let saved = "";
+      let failure = "time limit reached, not downloaded";
+      if (Date.now() < deadline) {
+        try {
+          const body = await grab(downloads[position], MAX_FILE, REQUEST_TIME);
+          if (!body) throw new Error("not found");
+          saved = `${WORK}/part-${position}`;
+          pyodide.FS.writeFile(saved, body);
+        } catch {
+          failure = "download failed";
+        }
+      }
+      bridge.repository_save(position, saved, failure);
+      done += 1;
+      if (done % 10 === 0 || done === downloads.length) self.postMessage({ type: "progress", text: `Downloaded ${done} of ${downloads.length} files` });
+    }
+  };
+  await Promise.all(Array.from({ length: PARALLEL }, one));
+}
+
+async function checkRepository(pyodide, bridge, target) {
+  const first = JSON.parse(bridge.repository_survey(target, http));
+  if (first.error) return first;
+  if (first.result) return first.result;
+  const deadline = Date.now() + REPOSITORY_TIME;
+  let downloads = first.downloads;
+  // Files may point at further files, in folders that are otherwise left out.
+  for (let round = 0; downloads.length && round <= FOLLOW_ROUNDS; round += 1) {
+    await gather(pyodide, bridge, downloads, deadline);
+    downloads = JSON.parse(bridge.repository_follow()).downloads;
+  }
+  return JSON.parse(bridge.repository_examine(target, http));
+}
+
 self.onmessage = async ({ data }) => {
   try {
     engine ??= load();
@@ -136,8 +182,9 @@ self.onmessage = async ({ data }) => {
     pyodide.FS.mkdirTree(WORK);
     clear(pyodide.FS, WORK);
     const bridge = pyodide.pyimport("bridge");
-    if (data.package) {
-      const answer = await checkPackage(pyodide, bridge, data.package);
+    if (data.named) {
+      const check = /^(npm|pypi):/.test(data.named) ? checkPackage : checkRepository;
+      const answer = await check(pyodide, bridge, data.named);
       bridge.destroy();
       clear(pyodide.FS, WORK);
       self.postMessage(answer.error ? { type: "failed", message: answer.error } : { type: "done", ...answer });

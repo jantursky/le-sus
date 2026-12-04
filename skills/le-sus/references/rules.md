@@ -72,6 +72,12 @@
 | LS702 | high | Code that names credential, key, browser or wallet data and can use the network |
 | LS703 | low | Code that names such data without a network call |
 | LS704 | high with network use, else medium | Persistence: scheduled tasks, services, login items, shell startup files, SSH keys |
+| LS801 | medium | Repository created less than 30 days ago |
+| LS802 | medium | Owner account created less than 30 days ago |
+| LS803 | low | Repository is a fork |
+| LS804 | low | History is a single commit |
+| LS805 | info | Repository is archived |
+| LS806 | high | Path that git itself refuses to check out |
 
 ## Limits
 
@@ -80,6 +86,8 @@ A scan that runs longer than two minutes stops and is incomplete. The MCP report
 LS701 to LS704 are patterns within one file, not program analysis: values passed between files, renamed functions and built-up strings get past them. Files that agent instructions point at are read in folder targets only.
 
 Files over 2 MiB, nested archives, binaries, git history and dependency folders are not analyzed, except files that an automatic trigger names. Anything unread other than images, fonts and git history prevents a "no known indicators" verdict. A scan stops at 20,000 files or 200 MiB. Package targets (`npm:`, `pypi:`) read the published archives, up to 60 MiB each; for PyPI up to 4 builds and 80 MiB per release, sources and portable wheels first. Any build left unread makes the result incomplete. The comparison counts text files. Signals about publishers and install scripts come from npm only. Dependencies are looked up, not read.
+
+Repository targets read one commit of a public GitHub repository: up to 3,000 files and 60 MiB, no history, no submodules, no Git LFS content, and dependency folders only where something runs or points at them. Files past the limit are still fetched, within 300 files and 10 MiB, when something runs or points at them.
 
 `--online` checks for a project cover npm only: up to 300 registry lookups and 5,000 locked versions in OSV. Names that look private are never sent and leave the result incomplete: scopes with their own registry, locked entries without a public address (package-lock) or with a non-public one, and names shared with a local package unless a lockfile proves them public.
 

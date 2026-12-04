@@ -73,6 +73,37 @@ class Packages(Case):
         self.assertEqual(result["report"]["findings"][0]["rule"], "LS410")
 
 
+class Repositories(Case):
+    def test_surveyed_downloaded_and_examined(self):
+        from test_github import LOADER, Hub
+
+        hub = Hub({"a.js": LOADER, "package.json": '{"scripts":{"postinstall":"node node_modules/x/run.js"}}', "node_modules/x/run.js": LOADER})
+
+        def http(method, url, body):
+            if url in hub.answers:
+                return types.SimpleNamespace(status=200, text=json.dumps(hub.answers[url]))
+            if "api.osv.dev" in url:
+                return types.SimpleNamespace(status=200, text='{"results": []}')
+            return types.SimpleNamespace(status=404, text="")
+
+        step = json.loads(bridge.repository_survey("github:ada/demo", http))
+        while step["downloads"]:
+            for position, url in enumerate(step["downloads"]):
+                bridge.repository_save(position, self.write("part", hub.fetch(url, 0)), "")
+            step = json.loads(bridge.repository_follow())
+        result = json.loads(bridge.repository_examine("github:ada/demo", http))
+        paths = {f["path"] for f in result["report"]["findings"] if f["rule"] == "LS701"}
+        self.assertEqual(paths, {"a.js", "node_modules/x/run.js"})
+        self.assertEqual(result["report"]["repository"]["name"], "ada/demo")
+        self.assertTrue(result["context"])
+
+    def test_missing_repository_and_bad_link(self):
+        gone = answers(404, {})
+        result = json.loads(bridge.repository_survey("github:ada/none", gone))["result"]
+        self.assertEqual(result["report"]["verdict"], "INCOMPLETE")
+        self.assertIn("error", json.loads(bridge.repository_survey("github:ada", gone)))
+
+
 class Surroundings(Case):
     def context(self, target=None):
         return json.loads(bridge.scan(target or self.root, False, answers(500, {})))["context"]

@@ -2,16 +2,18 @@
 import json
 import os
 import re
+import urllib.error
 import urllib.parse
 
-from lesus import follow, osv, package, registry, report
-from lesus.analyzers import agents
+from lesus import cli, github, osv, package, registry, report
 from lesus.cli import investigate
 from lesus.model import MASK, Coverage, printable
-from lesus.walker import read_inside, walk
+from lesus.walker import DISK, read_inside, walk
 
-# The package being checked, between planning the downloads and reading them.
+# The package or repository being checked, between planning the downloads and reading them.
 _planned = None
+_listing = None
+_wanted_files = []
 
 # Surroundings offered for a second opinion: how many findings, and lines on each side.
 MOST_SNIPPETS = 12
@@ -54,13 +56,7 @@ def referenced(target):
 
     The page asks for these so that it can load them even from folders it otherwise leaves out.
     """
-    wanted = []
-    if os.path.isdir(target):
-        for source in walk(target, Coverage(), []):
-            for path in follow.references(source):
-                wanted.extend(path + ending for ending in follow.RESOLUTIONS)
-            if agents.INSTRUCTIONS.search(source.path):
-                wanted.extend(p for places in follow.mentions(source) for p in places)
+    wanted = cli.referenced(target) if os.path.isdir(target) else []
     return json.dumps(wanted[:2000])
 
 
@@ -90,7 +86,7 @@ def _snippets(wanted, texts):
     return snippets
 
 
-def surroundings(target, findings):
+def surroundings(target, findings, fs=DISK):
     """Masked lines around the most serious findings, for a second opinion the visitor may ask for.
 
     Nothing is taken from a file with a secret finding, from a file that is a secret, or around private keys.
@@ -100,12 +96,12 @@ def surroundings(target, findings):
         return []
     paths = {path for path, _ in wanted}
     texts = {}
-    for source in walk(target, Coverage(), []):
+    for source in walk(target, Coverage(), [], fs):
         if source.path in paths:
             texts.setdefault(source.path, source.text)
-    if os.path.isdir(target):
+    if fs.isdir(target):
         for path in paths - set(texts):
-            for source in read_inside(target, path, Coverage(), []):
+            for source in read_inside(target, path, Coverage(), [], fs):
                 texts[path] = source.text
     return _snippets(wanted, texts)
 
@@ -161,3 +157,72 @@ def package_examine(saved, failures, http):
         "markdown": report.to_markdown(shown, findings, coverage, summary),
         "context": _snippets(wanted, texts),
     })
+
+
+def _answer(target, shown, findings, coverage, context, **summary):
+    return {
+        "report": json.loads(report.to_json(shown, findings, coverage, **summary)),
+        "markdown": report.to_markdown(shown, findings, coverage, **summary),
+        "context": context,
+    }
+
+
+def _downloads(files):
+    """What the page has to fetch next; it answers by position."""
+    global _wanted_files
+    _wanted_files = files
+    return json.dumps({"downloads": [item.url for item in files]})
+
+
+def repository_survey(target, http):
+    """Asks GitHub about the repository. Answers with downloads, a finished result, or an error."""
+    global _listing
+    try:
+        spec = github.parse(target)
+    except github.BadSpec as error:
+        return json.dumps({"error": str(error)})
+
+    def get_json(url):
+        try:
+            answer = http("GET", url, None)
+            status, text = int(answer.status), str(answer.text)
+        except Exception as error:  # a JavaScript failure is a network failure here
+            raise OSError("request failed: %s" % type(error).__name__) from error
+        if status == 404:
+            raise registry.Missing(url)
+        if status != 200:
+            raise urllib.error.HTTPError(url, status, "GitHub answered %d" % status, None, None)
+        return json.loads(text)
+
+    try:
+        _listing = github.survey(spec, get_json)
+    except github.Unavailable as error:
+        findings, coverage, summary = github.unread(spec, str(error))
+        return json.dumps({"result": _answer(target, str(spec), findings, coverage, [], repository=summary)})
+    return _downloads(_listing.files)
+
+
+def repository_save(position, saved, failure):
+    """One download, as a file at `saved`, or the reason it failed."""
+    item = _wanted_files[int(position)]
+    if saved:
+        with open(saved, "rb") as handle:
+            github.save(_listing, item, handle.read())
+        os.remove(saved)
+    else:
+        _listing.coverage.skip(str(failure), item.path, incomplete=True)
+
+
+def repository_follow():
+    return _downloads(github.follow_up(_listing))
+
+
+def repository_examine(target, http):
+    """A public repository's dependency names are looked up too; they are public already."""
+    global _listing
+    listing, _listing = _listing, None
+    get, send = _requests(http)
+    findings, coverage, summary = github.examine(listing, True, get, send)
+    fs = listing.fs()
+    answer = _answer(target, str(listing.spec), findings, coverage, surroundings(fs.root, findings, fs), repository=summary)
+    return json.dumps(answer)

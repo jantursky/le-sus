@@ -58,6 +58,23 @@ def open_url(request: urllib.request.Request, hosts, timeout: int):
     return opener.open(request, timeout=timeout)
 
 
+def read_url(url: str, hosts, limit: int) -> bytes:
+    """Anonymous GET of at most `limit` bytes, staying on `hosts`. A 404 raises `Missing`."""
+    if not within(url, hosts):
+        raise ValueError("address outside the expected hosts")
+    request = urllib.request.Request(url, headers={"User-Agent": "le-sus"})
+    try:
+        with open_url(request, hosts, 30) as response:
+            body = response.read(limit + 1)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            raise Missing(url) from error
+        raise
+    if len(body) > limit:
+        raise ValueError("download larger than %d MiB" % (limit // (1024 * 1024)))
+    return body
+
+
 def fetch(name: str) -> dict:
     url = BASE + urllib.parse.quote(name, safe="@")
     request = urllib.request.Request(url, headers={"User-Agent": "le-sus", "Accept": "application/json"})
