@@ -283,16 +283,18 @@ class Mentioned(Case):
 
 class Locked(unittest.TestCase):
     def pairs(self, path, text):
-        return set(lockfiles.versions(Source(path, text)))
+        return {(n, v) for n, v, public in lockfiles.entries(Source(path, text)) if public is not False and lockfiles.pinned(v)}
 
     def test_lockfile_formats(self):
-        modern = {"packages": {"": {}, "node_modules/a": {"version": "1.0.0"},
-                               "node_modules/a/node_modules/@s/b": {"version": "2.0.0"},
+        public = "https://registry.npmjs.org/x.tgz"
+        modern = {"packages": {"": {}, "node_modules/a": {"version": "1.0.0", "resolved": public},
+                               "node_modules/a/node_modules/@s/b": {"version": "2.0.0", "resolved": public},
+                               "node_modules/unstated": {"version": "1.0.0"},
                                "node_modules/private": {"version": "1.0.0", "resolved": "https://example.invalid/p.tgz"}}}
         self.assertEqual(self.pairs("package-lock.json", json.dumps(modern)), {("a", "1.0.0"), ("@s/b", "2.0.0")})
-        old = {"dependencies": {"a": {"version": "1.0.0", "dependencies": {"b": {"version": "2.0.0"}}}}}
+        old = {"dependencies": {"a": {"version": "1.0.0", "resolved": public, "dependencies": {"b": {"version": "2.0.0", "resolved": public}}}}}
         self.assertEqual(self.pairs("package-lock.json", json.dumps(old)), {("a", "1.0.0"), ("b", "2.0.0")})
-        yarn = '"@s/a@^1.0.0":\n  version "1.2.0"\n  resolved "https://registry.yarnpkg.com/x"\n\nb@^2:\n  version "2.0.0"\n'
+        yarn = '"@s/a@^1.0.0":\n  version "1.2.0"\n  resolved "https://registry.yarnpkg.com/x"\n\nb@^2:\n  version "2.0.0"\n  resolved "https://registry.yarnpkg.com/b"\n\nunstated@^1:\n  version "1.0.0"\n'
         self.assertEqual(self.pairs("yarn.lock", yarn), {("@s/a", "1.2.0"), ("b", "2.0.0")})
         pnpm = "packages:\n\n  /a@1.0.0:\n    x: 1\n\n  '@s/b@2.0.0(c@1)':\n    x: 1\n"
         self.assertEqual(self.pairs("pnpm-lock.yaml", pnpm), {("a", "1.0.0"), ("@s/b", "2.0.0")})

@@ -5,7 +5,7 @@ from typing import Dict, Iterator, List, Optional, Pattern, Tuple
 from ..model import Finding, Source
 from .common import CODE, finding
 
-JS = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx")
+JS = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
 PYTHON = (".py",)
 # How many statements a fetched value stays under suspicion; names get reused.
 REACH = 150
@@ -19,14 +19,25 @@ JS_FETCH = re.compile(
 JS_SINK = re.compile(
     r"(?<![\w$.])(?:eval|Function|execSync)\s*\(|\bFunction\s*\.\s*constructor\s*\)?\s*\("
     r"|\bvm\s*\.\s*runIn\w*Context\s*\(|\bchild_process\s*\.\s*exec(?:Sync)?\s*\("
+    r"|\b(?:globalThis|window|global)\s*\.\s*(?:eval|Function)\s*\(|\(\s*0\s*,\s*eval\s*\)\s*\("
 )
+# `exec` taken out of child_process is a sink under its bare name.
+JS_EXEC_IMPORT = re.compile(r"\{[^{}\n]{0,200}\bexec\b[^{}\n]{0,200}\}\s*(?:=\s*require\s*\(|from\s+)\s*[\"'](?:node:)?child_process[\"']")
+JS_SINK_WITH_EXEC = re.compile(JS_SINK.pattern + r"|(?<![\w$.])exec\s*\(")
 PY_FETCH = re.compile(r"\burlopen\s*\(|\b(?:requests|httpx)\s*\.\s*(?:get|post|request)\s*\(|\.recv\s*\(")
-PY_SINK = re.compile(r"(?<![\w.])(?:eval|exec)\s*\(|\bos\s*\.\s*(?:system|popen)\s*\(|\bpickle\s*\.\s*loads\s*\(|\bmarshal\s*\.\s*loads\s*\(")
+PY_SINK = re.compile(
+    r"(?<![\w.])(?:eval|exec)\s*\(|\bos\s*\.\s*(?:system|popen)\s*\(|\bpickle\s*\.\s*loads\s*\(|\bmarshal\s*\.\s*loads\s*\("
+    r"|\bsubprocess\s*\.\s*\w+\s*\((?=[^\n]{0,300}\bshell\s*=\s*True)"
+)
 
-STATEMENT = re.compile(r"(?:[^\n;]|\n(?=[ \t]*\.))+")
+# A line goes on after an open bracket or comma, and before a leading dot or closing bracket.
+STATEMENT = re.compile(r"(?:[^\n;]|(?<=[(\[,])\n|\n(?=[ \t]*[.)\]]))+")
+SPACES = re.compile(r"[ \t]{2,}")
+APPEND = re.compile(r"([A-Za-z_$][\w$]{0,60})\s*\+=\s*([A-Za-z_$][\w$]{0,60})")
 NAME = re.compile(r"[A-Za-z_$][\w$]*")
-STRING = re.compile(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'")
-ASSIGN = re.compile(r"^[^=(]{0,200}?(?<![=!<>+\-*/])=(?![=>])")
+# The closing quote is optional, so an unterminated string is consumed once instead of retried.
+STRING = re.compile(r"\"(?:\\.|[^\"\\\n])*\"?|'(?:\\.|[^'\\\n])*'?")
+ASSIGN = re.compile(r"^(?:[^=(]|\((?=\s*$)){0,200}?(?<![=!<>\-*/])=(?![=>])")
 ALIAS = re.compile(r"\bas\s+([A-Za-z_]\w*)")
 CALLBACK = re.compile(r"\(([^()]{0,100})\)\s*=>|\bfunction\b[^()]{0,60}\(([^()]{0,100})\)|(?<![\w$])([A-Za-z_$][\w$]{0,40})\s*=>")
 KEYWORDS = {"const", "let", "var", "await", "async", "return", "export", "default", "new", "with", "for", "if", "in", "of"}
@@ -37,27 +48,38 @@ def _names(text: str) -> List[str]:
     return [n for n in NAME.findall(STRING.sub("''", text)) if n not in KEYWORDS]
 
 
+def _statements(text: str) -> Iterator[Tuple[int, str]]:
+    """Offsets and statements. Long ones are cut into pieces rather than dropped."""
+    for match in STATEMENT.finditer(text.replace("\r", " ")):
+        whole = SPACES.sub(" ", match.group(0))
+        for start in range(0, len(whole), MAX_STATEMENT):
+            yield match.start(), whole[start : start + MAX_STATEMENT]
+
+
 def loader(text: str, fetch: Pattern, sink: Pattern) -> Optional[Tuple[int, str]]:
     """Follow fetched values, statement by statement, into something that executes them.
 
     This is a lead, not a proof: no scopes, no calls between files.
     """
     tainted: Dict[str, int] = {}
-    for index, match in enumerate(STATEMENT.finditer(text)):
-        statement = match.group(0)[:MAX_STATEMENT]
+    for index, (offset, statement) in enumerate(_statements(text)):
         fetched = fetch.search(statement)
         live = {n for n in _names(statement) if index - tainted.get(n, -REACH - 1) <= REACH}
         carries = bool(fetched or live)
         if carries:
             for callback in CALLBACK.finditer(statement):
-                if fetched or ".then" in statement:
+                if fetched or ".then" in statement or ".on(" in statement:
                     for name in _names(next(g for g in callback.groups() if g is not None)):
                         tainted[name] = index
                         live.add(name)
         for call in list(sink.finditer(statement))[:20]:
             argument = statement[call.end() : call.end() + SINK_WINDOW]
             if fetch.search(argument) or live.intersection(_names(argument)):
-                return match.start() + call.start(), statement
+                return offset + call.start(), statement
+        for target, value in APPEND.findall(statement):
+            if value in live:
+                tainted[target] = index
+                live.add(target)
         assign = ASSIGN.match(statement)
         if assign:
             targets = [n for n in _names(assign.group(0)) if n not in live or carries]
@@ -65,7 +87,7 @@ def loader(text: str, fetch: Pattern, sink: Pattern) -> Optional[Tuple[int, str]
             if fetch.search(value) or live.intersection(_names(value)):
                 for name in targets:
                     tainted[name] = index
-            elif len(targets) == 1:
+            elif len(targets) == 1 and not assign.group(0).endswith("+="):
                 tainted.pop(targets[0], None)
         if fetched:
             for name in ALIAS.findall(statement):
@@ -89,7 +111,7 @@ SENDS = re.compile(
 PERSIST_COMMAND = re.compile(
     r"\bschtasks(?:\.exe)?\b[^\n]{0,80}/create\b|\bcrontab\s+-(?![lr]\b)|\|\s*crontab\b"
     r"|\bsystemctl\s+(?:--user\s+)?enable\b|\blaunchctl\s+(?:load|bootstrap)\b"
-    r"|>>\s*[\"']?(?:~|\$HOME|\$\{HOME\})?/?[^\s\"'|;&]{0,80}(?:\.bashrc|\.zshrc|\.bash_profile|\.zprofile|\.profile|authorized_keys)\b",
+    r"|>>\s*[\"']?(?:(?:~|\$HOME|\$\{HOME\})/)?(?:[^\s\"'|;&]{0,80}/)?(?:\.(?:bashrc|zshrc|bash_profile|zprofile|profile)|authorized_keys)\b",
     re.I,
 )
 # Places that persist only when something is written to them.
@@ -99,28 +121,52 @@ PERSIST_PLACE = re.compile(
     re.I,
 )
 WRITES = re.compile(
-    r"\b(?:writeFile|appendFile|copyFile|createWriteStream)(?:Sync)?\s*\(|\.write(?:_text|_bytes|lines)?\s*\(|\bshutil\.(?:copy\w*|move)\s*\("
+    r"\b(?:writeFile|appendFile|copyFile|createWriteStream)(?:Sync)?\s*\(|(?<!stdout)(?<!stderr)\.write(?:_text|_bytes|lines)?\s*\(|\bshutil\.(?:copy\w*|move)\s*\("
     r"|\bopen\s*\([^\n]{0,120}[\"'][aw]b?\+?[\"']|\bSetValueEx\b|\breg(?:\.exe)?\s+add\b|\b(?:cp|mv|tee)\s+|\b(?:Set|Add)-Content\b|\bNew-ItemProperty\b"
 )
 
 
+# Passing a key to ssh uses it; it does not read it.
+SSH_USE = re.compile(r"\b(?:ssh|sftp|ssh-add|ssh-keygen)\b[^\n]{0,200}$")
+# How close a write has to be to a place for the place to be what is written.
+NEAR = 400
+MAX_PLACES = 50
+
+
+def _private(text: str):
+    for count, match in enumerate(PRIVATE_DATA.finditer(text)):
+        if count == MAX_PLACES:
+            return match
+        if not SSH_USE.search(text, max(match.start() - 220, 0), match.start()):
+            return match
+    return None
+
+
+def _written(text: str):
+    for count, match in enumerate(PERSIST_PLACE.finditer(text)):
+        if count == MAX_PLACES or WRITES.search(text, max(match.start() - NEAR, 0), match.end() + NEAR):
+            return match
+    return None
+
+
 def analyze(source: Source) -> Iterator[Finding]:
-    if not source.name.endswith(CODE):
+    name = source.code_name
+    if not name.endswith(CODE):
         return
     text = source.text
     engines = []
-    if source.name.endswith(JS):
-        engines.append((JS_FETCH, JS_SINK))
-    if source.name.endswith(PYTHON):
+    if name.endswith(JS):
+        engines.append((JS_FETCH, JS_SINK_WITH_EXEC if JS_EXEC_IMPORT.search(text) else JS_SINK))
+    if name.endswith(PYTHON):
         engines.append((PY_FETCH, PY_SINK))
     for fetch, sink in engines:
         hit = loader(text, fetch, sink) if fetch.search(text) else None
         if hit:
             yield finding(source, "LS701", "high", "Content fetched from the network reaches code execution", hit[0], hit[1].strip())
-    private = PRIVATE_DATA.search(text)
+    private = _private(text)
     persist = PERSIST_COMMAND.search(text)
     if not persist and WRITES.search(text):
-        persist = PERSIST_PLACE.search(text)
+        persist = _written(text)
     sends = SENDS.search(text) if private or persist else None
     if private:
         if sends:

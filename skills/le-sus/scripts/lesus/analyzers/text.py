@@ -23,11 +23,16 @@ LOOKALIKE = re.compile(
 PADDING = re.compile(r"\S[ \t]{80,}(?=\S)[^\n]{0,80}")
 BLANK_RUN = re.compile(r"\n(?:[ \t\r]*\n){200,}[^\n]{0,80}")
 DOWNLOAD_RUN = re.compile(
-    r"\b(?:curl|wget)\b[^\n|]{0,200}\|\s*(?:sudo\s+(?:-\w+\s+){0,4})?(?:(?:ba|z|da)?sh\b"
+    r"\b(?:curl|wget)\b[^\n|]{0,200}\|&?\s*(?:sudo\s+(?:-{1,2}[\w-]+\s+(?:(?!(?:ba|z|da)?sh\b)[a-z_][\w-]*\s+)?){0,4})?"
+    r"(?:(?:/[\w.-]+){0,4}/)?(?:env\s+)?(?:(?:ba|z|da)?sh\b"
     r"|(?:python[23]?|node|ruby|perl|pwsh)(?![\w.-])(?![ \t]+(?:-[A-Za-z]|[\w./]+\.\w)))"
     r"|(?:\b(?:ba|z)?sh|\bsource|(?<![\w.])\.)[ \t]+<\([ \t]*(?:curl|wget)\b"
     r"|(?:\b(?:ba|z)?sh[ \t]+-c|\beval)[ \t]+[\"']?(?:\$\(|`)[ \t]*(?:curl|wget)\b"
-    r"|\b(?:curl|wget)\b[^\n|;&]{0,200}(?:&&|;)[ \t]*(?:sudo[ \t]+)?(?:chmod[ \t]+(?:\+x|[0-7]*7[0-7]{2})|(?:ba|z)?sh[ \t]+[^-\s])"
+    r"|\b(?:curl|wget)\b[^\n|;&]{0,200}(?:&&|;)[ \t]*(?:sudo[ \t]+)?chmod[ \t]+(?:\+x|[0-7]*7[0-7]{2})"
+    # The shell must be given the file that was just saved, by option or by the end of the address.
+    r"|\b(?:curl|wget)\b[^\n|;&]{0,200}?(?:[ \t]-[A-Za-z]{0,6}[oO][ \t]+|--output[ =]|>[ \t]*)(?P<saved>[^\s;&|]{1,120})[^\n|;&]{0,200}"
+    r"(?:&&|;)[ \t]*(?:sudo[ \t]+)?(?:(?:ba|z)?sh|source)[ \t]+(?:\./)?(?P=saved)"
+    r"|\b(?:curl|wget)\b[^\n|;&]{0,200}?/(?P<fetched>[\w-]{1,60}\.\w{1,8})[\"']?[ \t]*(?:&&|;)[ \t]*(?:sudo[ \t]+)?(?:(?:ba|z)?sh|source)[ \t]+(?:\./)?(?P=fetched)"
     r"|\bcertutil(?:\.exe)?\b[^\n]{0,80}-urlcache\b[^\n]{0,160}https?:"
     r"|\bbitsadmin(?:\.exe)?\b[^\n]{0,80}/transfer\b|\bmshta(?:\.exe)?\s+[\"']?https?:"
     r"|\b(?:iex|Invoke-Expression)\b[^\n]{0,160}\bDownload(?:String|Data)\b"
@@ -37,7 +42,7 @@ DOWNLOAD_RUN = re.compile(
     re.I,
 )
 DECODE_RUN = re.compile(
-    r"(?:\beval|\bnew\s+Function|\bFunction|\bexec)\s*\([^\n]{0,120}?(?:atob\s*\(|b64decode|['\"]base64['\"]|fromCharCode)"
+    r"(?:\beval|\bnew\s+Function|\bFunction|(?<![.\w])exec|\bchild_process\.exec)\s*\([^\n]{0,120}?(?:atob\s*\(|b64decode|['\"]base64['\"]|fromCharCode)"
     r"|\bFunction\s*\(\s*['\"]require['\"]"
     r"|\bbase64\s+(?:-d|-D|--decode)\b[^\n|]{0,80}\|\s*(?:sudo\s+)?(?:ba|z)?sh\b"
 )
@@ -48,6 +53,12 @@ DYNAMIC = re.compile(r"\beval\s*\(|\bnew\s+Function\s*\(|\bchild_process\b|\bos\
 
 # Every download-and-run alternative needs one of these; checking first is far cheaper.
 DOWNLOADERS = ("curl", "wget", "powershell", "iwr", "irm", "invoke-", "certutil", "bitsadmin", "mshta", "download")
+
+
+# The three subdivision flags are the one ordinary use of tag characters.
+FLAGS = re.compile("\U0001f3f4\U000e0067\U000e0062(?:\U000e0065\U000e006e\U000e0067|\U000e0073\U000e0063\U000e0074|\U000e0077\U000e006c\U000e0073)\U000e007f")
+ESCAPES = re.compile(r"\\(?:u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[ntrbfv])")
+CONTINUATION = re.compile(r"\\\r?\n")
 
 
 def _plain(character: str) -> bool:
@@ -68,7 +79,9 @@ def _invisible(source: Source) -> Iterator[Finding]:
 
 def _homoglyphs(source: Source) -> Iterator[Finding]:
     found = 0
-    for match in WORD.finditer(source.text):
+    # Blank out escapes without moving anything, or "\n" glues an n onto the next word.
+    text = ESCAPES.sub(lambda m: " " * len(m.group(0)), source.text)
+    for match in WORD.finditer(text):
         word = match.group(0)
         if not word.isascii():
             if LATIN.search(word) and LOOKALIKE.search(word):
@@ -79,12 +92,13 @@ def _homoglyphs(source: Source) -> Iterator[Finding]:
 
 
 def analyze(source: Source) -> Iterator[Finding]:
-    is_code = source.name.endswith(CODE)
+    is_code = source.code_name.endswith(CODE)
     body = source.text[1:] if source.text.startswith("\ufeff") else source.text
     shifted = Source(source.path, body)
     hidden = not body.isascii()
     if hidden:
-        yield from matches(shifted, REORDERING, "LS101", "high", "Characters that reorder or hide text")
+        unflagged = Source(source.path, FLAGS.sub(lambda m: " " * len(m.group(0)), body))
+        yield from matches(unflagged, REORDERING, "LS101", "high", "Characters that reorder or hide text")
         yield from _invisible(shifted)
     runs_itself = is_code or source.name.endswith(".json")
     carrier = "high" if runs_itself else "medium"
@@ -98,7 +112,12 @@ def analyze(source: Source) -> Iterator[Finding]:
     severity = "medium" if source.name.endswith(PROSE) else "high"
     lowered = source.text.lower()
     if any(word in lowered for word in DOWNLOADERS):
-        yield from matches(source, DOWNLOAD_RUN, "LS105", severity, "Downloads something and runs it")
+        # Same length as the original, so offsets still point at the right line.
+        joined = CONTINUATION.sub(lambda m: " " * len(m.group(0)), source.text)
+        for count, match in enumerate(DOWNLOAD_RUN.finditer(joined)):
+            if count == 3:
+                break
+            yield finding(source, "LS105", severity, "Downloads something and runs it", match.start(), match.group(0))
     yield from matches(source, DECODE_RUN, "LS106", "high", "Decodes data and executes it")
     if len(OBFUSCATED.findall(source.text)) >= 10:
         yield from matches(source, OBFUSCATED, "LS107", "high", "Obfuscator-style identifiers", limit=1)

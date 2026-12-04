@@ -1,4 +1,5 @@
 """Optional lookups on the public npm registry. Anonymous, metadata only, nothing installed."""
+import http.client
 import json
 import os
 import re
@@ -14,6 +15,7 @@ from .model import Coverage, Finding, printable
 BASE = "https://registry.npmjs.org/"
 NEW_DAYS = 30
 MAX_LOOKUPS = 300
+MAX_PER_NAME = 20
 MAX_BODY = 150 * 1024 * 1024
 NAME = re.compile(r"^(?:@[a-z0-9~-][a-z0-9._~-]*/)?[a-z0-9~-][a-z0-9._~-]*$", re.I)
 INSTALL_SCRIPTS = ("preinstall", "install", "postinstall")
@@ -101,19 +103,23 @@ def check(
         except Missing:
             yield report("LS410", "high", "Package is not on the public registry: removed, private or never published")
             continue
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, http.client.HTTPException) as error:
             reason = printable(str(error))
             failed += 1
             coverage.incomplete = True
             continue
         latest = _latest(meta)
         published = meta.get("versions") or {}
-        for version in pinned.get(name, [])[:5]:
+        noted = {"LS415": 0, "LS412": 0}
+        for version in pinned.get(name, []):
             if published and version not in published:
-                yield report("LS415", "high", "Locked version is not on the public registry", ": " + version)
+                if noted["LS415"] < MAX_PER_NAME:
+                    noted["LS415"] += 1
+                    yield report("LS415", "high", "Locked version is not on the public registry", ": " + version)
             elif version in published:
                 found = [s for s in INSTALL_SCRIPTS if s in (published[version].get("scripts") or {})]
-                if found and published[version] != latest:
+                if found and published[version] != latest and noted["LS412"] < MAX_PER_NAME:
+                    noted["LS412"] += 1
                     yield report("LS412", "low", "Published package has install scripts", "@%s: %s" % (version, ", ".join(found)))
         age = _age_days(meta, now)
         if age is not None and age < NEW_DAYS:

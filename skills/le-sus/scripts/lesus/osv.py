@@ -1,4 +1,5 @@
 """Optional lookup of locked npm versions in the OSV database. Sends names and versions only."""
+import http.client
 import json
 import urllib.request
 from typing import Callable, Dict, Iterator, List, Tuple
@@ -40,7 +41,7 @@ def check(locked: Dict[Tuple[str, str], str], coverage: Coverage, send: Callable
             results = send({"queries": queries})["results"]
             if len(results) != len(batch):
                 raise ValueError("OSV answer does not match the question")
-        except (OSError, ValueError, KeyError, TypeError) as error:
+        except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as error:
             coverage.incomplete = True
             coverage.online += "; OSV failed: %s" % printable(str(error))
             break

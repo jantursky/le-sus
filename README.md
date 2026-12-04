@@ -12,7 +12,7 @@ It looks for:
 - hidden content: reordering and invisible characters, code pushed off screen;
 - obfuscation and download-and-run commands;
 - loaders that execute fetched content, data theft and persistence;
-- planted or leaked credentials (always masked);
+- planted or leaked credentials (masked, as are common secret shapes in quoted evidence);
 - dependency tricks: redirected sources in npm, Python, Cargo and Java projects, and a new package that pulls in one missing from the registry;
 - instruction files that try to steer a coding agent.
 

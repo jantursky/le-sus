@@ -1,64 +1,85 @@
 import argparse
 import os
 import sys
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
-from . import __version__, follow, lockfiles, osv, registry, report
-from .analyzers import agents, analyze, dependencies
-from .model import EXIT_CODES, Coverage, Finding, printable, verdict
+from . import __version__, follow, osv, registry, report
+from .analyzers import agents, analyze
+from .model import EXIT_CODES, Coverage, Finding, Source, printable, verdict
+from .private import Plan
 from .walker import exists_inside, read_inside, walk
 
 MAX_MENTIONED = 200
 
 
+def _read(target: str, coverage: Coverage, findings: List[Finding], plan: Plan) -> None:
+    analyzed = set()
+    mentioned: List[List[str]] = []
+    triggered: Dict[str, str] = {}
+    for source in walk(target, coverage, findings):
+        analyzed.add(source.path)
+        _analyze(source, findings, coverage)
+        if agents.INSTRUCTIONS.search(source.path):
+            mentioned.extend(_mentions(source, coverage))
+        references = follow.references(source)
+        if len(references) > follow.MAX_REFERENCES:
+            coverage.skip("trigger reference limit reached", source.path, incomplete=True)
+        for path in references[: follow.MAX_REFERENCES]:
+            triggered.setdefault(path, source.path)
+        plan.read(source)
+    _follow(target, triggered, analyzed, findings, coverage)
+    _read_mentioned(target, mentioned, analyzed, findings, coverage)
+
+
+def _analyze(source: Source, findings: List[Finding], coverage: Coverage) -> None:
+    try:
+        findings.extend(list(analyze(source)))
+    except Exception as error:  # one hostile file must not end the whole investigation
+        coverage.skip("analysis failed (%s)" % type(error).__name__, source.path, incomplete=True)
+
+
+def _mentions(source: Source, coverage: Coverage) -> List[List[str]]:
+    found = follow.mentions(source)
+    if len(found) > follow.MAX_MENTIONS:
+        coverage.skip("instruction reference limit reached", source.path, incomplete=True)
+    return found
+
+
 def investigate(target: str, online: bool = False):
     coverage = Coverage()
     findings: List[Finding] = []
-    wanted: Dict[str, str] = {}
-    local = set()
-    analyzed = set()
-    triggered: Dict[str, str] = {}
-    mentioned: List[List[str]] = []
-    locked: Dict[Tuple[str, str], str] = {}
-    for source in walk(target, coverage, findings):
-        analyzed.add(source.path)
-        if agents.INSTRUCTIONS.search(source.path):
-            mentioned.extend(follow.mentions(source))
-        if online:
-            for pair in lockfiles.versions(source):
-                locked.setdefault(pair, source.path)
-        findings.extend(analyze(source))
-        for path in follow.references(source):
-            triggered.setdefault(path, source.path)
-        for name, spec in dependencies.declared(source).items():
-            if spec.startswith("workspace:") or dependencies.REMOTE.match(spec):
-                local.add(name)
-            elif spec.startswith("npm:"):
-                wanted.setdefault(spec[4:].rsplit("@", 1)[0] or name, source.path)
-            else:
-                wanted.setdefault(name, source.path)
-        if online:
-            for name, spec in dependencies.redirects(source).items():
-                if spec.startswith("npm:"):
-                    wanted.setdefault(dependencies.aliased(name, spec), source.path)
-    _follow(target, triggered, analyzed, findings, coverage)
-    _read_mentioned(target, mentioned, analyzed, findings, coverage)
+    plan = Plan()
+    _read(target, coverage, findings, plan)
     if online:
-        wanted = {k: v for k, v in wanted.items() if k not in local}
-        locked = {k: v for k, v in locked.items() if k[0] not in local}
+        wanted, locked = plan.decide(coverage)
         findings.extend(registry.check(wanted, coverage, locked=locked))
         findings.extend(osv.check(locked, coverage))
-    return findings, coverage
+    # A file read in two encodings must not report the same thing twice.
+    return list(dict.fromkeys(findings)), coverage
+
+
+def online_plan(target: str):
+    """What `--online` would send, without sending it."""
+    coverage = Coverage()
+    plan = Plan()
+    _read(target, coverage, [], plan)
+    wanted, locked = plan.decide(coverage)
+    return wanted, locked, coverage
 
 
 def _follow(target, triggered, analyzed, findings, coverage) -> None:
     """Read what triggers start, even in skipped folders; say so when that is impossible."""
     for path, origin in sorted(triggered.items()):
-        if path in analyzed:
+        candidates = [path + ending for ending in follow.RESOLUTIONS]
+        if any(c in analyzed for c in candidates):
             continue
-        sources = list(read_inside(target, path, coverage, findings)) if os.path.isdir(target) else []
+        sources: List[Source] = []
+        if os.path.isdir(target):
+            found = next((c for c in candidates if exists_inside(target, c)), path)
+            sources = list(read_inside(target, found, coverage, findings))
         for source in sources:
-            findings.extend(analyze(source))
+            analyzed.add(source.path)
+            _analyze(source, findings, coverage)
         if not sources:
             findings.append(Finding("LS601", "medium", "Automatic trigger refers to a file that is missing or was not read", origin, 0, printable(path)))
             coverage.incomplete = True
@@ -70,8 +91,9 @@ def _read_mentioned(target, mentioned, analyzed, findings, coverage) -> None:
         return
     queue = list(mentioned)
     done = set()
-    while queue:
-        for path in queue.pop(0):
+    position = 0
+    while position < len(queue):
+        for path in queue[position]:
             if path in done or not exists_inside(target, path):
                 continue
             if len(done) == MAX_MENTIONED:
@@ -84,11 +106,12 @@ def _read_mentioned(target, mentioned, analyzed, findings, coverage) -> None:
             for source in read_inside(target, path, sink, notes):
                 if fresh:
                     analyzed.add(path)
-                    findings.extend(analyze(source))
+                    _analyze(source, findings, coverage)
                 if path.lower().endswith((".md", ".mdc", ".txt")):
                     if not agents.INSTRUCTIONS.search(path):
                         findings.extend(agents.injections(source))
-                    queue.extend(follow.mentions(source))
+                    queue.extend(_mentions(source, coverage))
+        position += 1
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -102,9 +125,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not os.path.exists(args.target):
         print("le-sus: target not found", file=sys.stderr)
         return 64
-    findings, coverage = investigate(args.target, args.online)
-    render = report.to_json if args.format == "json" else report.to_markdown
-    text = render(os.path.abspath(args.target), findings, coverage)
+    try:
+        findings, coverage = investigate(args.target, args.online)
+        render = report.to_json if args.format == "json" else report.to_markdown
+        text = render(os.path.abspath(args.target), findings, coverage)
+    except Exception as error:  # a crash must never look like a verdict
+        print("le-sus: investigation failed, result is INCOMPLETE (%s)" % type(error).__name__, file=sys.stderr)
+        return EXIT_CODES["INCOMPLETE"]
     if args.output:
         try:
             with open(args.output, "x", encoding="utf-8") as handle:

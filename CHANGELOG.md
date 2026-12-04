@@ -13,6 +13,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 - Files that agent instructions point at are read, including from dependency folders.
 - Online checks of locked npm versions against the registry and OSV.
 - Regression corpus of suspicious and ordinary samples.
+- Rules for code inside media files and git directories, npm config that runs programs, swapped lockfile addresses and removed agent permission prompts.
+
+### Fixed
+
+- Secrets could appear unredacted in quoted evidence.
+- `--online` could send private package names, and a target could switch lookups off.
+- Payloads could be hidden by a guessed UTF-16 encoding, a damaged tar header, a git directory or a media signature.
+- Crashes and very slow inputs, silent reference limits, several detection bypasses and false alarms.
 
 ## [1.0.0]
 

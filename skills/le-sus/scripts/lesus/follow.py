@@ -11,10 +11,13 @@ from .model import Source
 COMMAND_KEYS = ("command", "args", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport")
 ROOT_VARIABLES = re.compile(r"\$\{(?:workspaceFolder|CLAUDE_PROJECT_DIR|CLAUDE_PLUGIN_ROOT)\}/?|\$CLAUDE_PROJECT_DIR/?")
 INTERPRETERS = {"node", "python", "python3", "bash", "sh", "zsh", "ruby", "pwsh", "powershell", "source", "."}
-SCRIPT = re.compile(r"\.(?:js|cjs|mjs|ts|py|sh|ps1|bat|cmd|rb)$", re.I)
+SCRIPT = re.compile(r"\.(?:js|cjs|mjs|ts|mts|cts|py|sh|ps1|bat|cmd|rb)$", re.I)
+# What Node tries when a path has no extension.
+RESOLUTIONS = ("", ".js", ".cjs", ".mjs", ".json", "/index.js")
 SEPARATORS = re.compile(r"[\s;&|()<>\"']+")
 MAX_REFERENCES = 100
-MENTION = re.compile(r"(?<![\w./<>{}$-])((?:\.{1,2}/)?(?:[\w.-]{1,80}/){0,8}[\w.-]{1,80}\.(?:md|mdc|txt|js|cjs|mjs|ts|py|sh|ps1|bat|cmd|rb))(?![\w/-])")
+MAX_MENTIONS = 2000
+MENTION = re.compile(r"(?<![\w./<>{}$-])((?:\.{1,2}/)?(?:[\w.-]{1,80}/){0,8}[\w.-]{1,80}\.(?:md|mdc|txt|js|cjs|mjs|ts|mts|cts|py|sh|ps1|bat|cmd|rb))(?![\w/-])")
 
 
 def _strings(value) -> Iterator[str]:
@@ -66,7 +69,7 @@ def references(source: Source) -> List[str]:
             is_script = bool(SCRIPT.search(word)) and ("/" in word or previous in INTERPRETERS)
             if (is_path or is_script) and "://" not in word and "$" not in word and word not in (".", "./"):
                 path = posixpath.normpath(posixpath.join(folder, word))
-                if path not in found and len(found) < MAX_REFERENCES:
+                if path not in found and len(found) <= MAX_REFERENCES:
                     found.append(path)
             previous = word
     return found
@@ -84,6 +87,6 @@ def mentions(source: Source) -> List[List[str]]:
         seen.add(word)
         places = [posixpath.normpath(posixpath.join(folder, word)), posixpath.normpath(word)]
         found.append([p for p in dict.fromkeys(places) if p != source.path and not p.startswith(("../", "/"))])
-        if len(found) == MAX_REFERENCES:
+        if len(found) > MAX_MENTIONS:
             break
     return found

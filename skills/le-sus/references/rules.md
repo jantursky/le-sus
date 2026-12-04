@@ -15,6 +15,7 @@
 | LS111 | medium | Compiled or executable file |
 | LS112 | high in code and JSON, else medium | Runs of variation selectors or private-use characters |
 | LS113 | medium | Latin names mixed with Cyrillic or Greek look-alikes, in code and JSON |
+| LS114 | medium | Image or font file that contains code; it is analyzed as a script |
 | LS201 | high | Literal credential in an npmrc file |
 | LS202 | medium | Non-default package registry |
 | LS203 | medium | Token or private key |
@@ -30,12 +31,15 @@
 | LS310 | medium | `.envrc`, `.pnpmfile.cjs`, `binding.gyp`, `yarnPath` |
 | LS311 | medium | Makefile that fetches or decodes |
 | LS312 | medium | `pull_request_target` workflow |
+| LS313 | high | npmrc setting that makes npm run a program |
+| LS314 | medium | Script stored inside a git directory |
 | LS401 | medium | npm dependency from git, URL or path |
 | LS402 | medium | Lockfile URL outside the public registry |
 | LS403 | medium | `overrides` or `resolutions` pointing at another package or origin |
 | LS404 | medium | pip, Pipfile or pyproject source outside PyPI |
 | LS405 | medium | Cargo git, registry, patch, replace or source replacement |
 | LS406 | medium | Additional Maven or Gradle repository or mirror |
+| LS407 | high | package-lock entry whose public address is another package or version |
 | LS410 | high | Online: package not on the public registry |
 | LS411 | medium | Online: package younger than 30 days; its dependencies are checked too |
 | LS412 | low | Online: published package has install scripts |
@@ -50,6 +54,7 @@
 | LS506 | medium | Skill or command file with inline shell execution |
 | LS507 | high or medium | Agent setting that runs a command |
 | LS508 | high | Agent API endpoint override |
+| LS509 | high | Agent settings that remove permission prompts |
 | LS601 | medium | Automatic trigger pointing at a missing or unread file |
 | LS701 | high | Content fetched from the network reaches code execution (JavaScript, TypeScript, Python) |
 | LS702 | high | Code that names credential, key, browser or wallet data and can use the network |
@@ -60,4 +65,6 @@
 
 LS701 to LS704 are patterns within one file, not program analysis: values passed between files, renamed functions and built-up strings get past them. Files that agent instructions point at are read in folder targets only.
 
-Files over 2 MiB, nested archives, binaries, git history and dependency folders are not analyzed, except files that an automatic trigger names. Anything unread other than images, fonts and git history prevents a "no known indicators" verdict. A scan stops at 20,000 files or 200 MiB. Online checks cover npm only: up to 300 registry lookups and 5,000 locked versions in OSV.
+Files over 2 MiB, nested archives, binaries, git history and dependency folders are not analyzed, except files that an automatic trigger names. Anything unread other than images, fonts and git history prevents a "no known indicators" verdict. A scan stops at 20,000 files or 200 MiB. Online checks cover npm only: up to 300 registry lookups and 5,000 locked versions in OSV. Names that look private are never sent and leave the result incomplete: scopes with their own registry, locked entries without a public address (package-lock) or with a non-public one, and names shared with a local package unless a lockfile proves them public.
+
+Evidence is redacted for common token shapes, credentials in addresses, labelled secrets and MCP environment values. A secret in an unusual shape can still appear.

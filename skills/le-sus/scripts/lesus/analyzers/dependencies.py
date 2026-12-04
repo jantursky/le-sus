@@ -1,6 +1,7 @@
 """Dependencies that bypass the public registry, judged from files alone."""
 import re
-from typing import Dict, Iterator
+from bisect import bisect_right
+from typing import Dict, Iterator, List, Tuple
 
 from ..model import Finding, Source
 from .common import finding, load_json, matches
@@ -8,7 +9,8 @@ from .common import finding, load_json, matches
 SECTIONS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
 REMOTE = re.compile(r"^(?:git\b|git\+|https?:|ssh:|github:|file:|[\w.-]+/[\w.-]+(?:#.*)?$)", re.I)
 LOCKFILES = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml")
-RESOLVED = re.compile(r"(?:\"resolved\"\s*:\s*\"|\bresolved\s+\"|\btarball:\s*)(https?://[^\"\s,}]+)")
+RESOLVED = re.compile(r"(?:\bresolved\s+\"|\btarball:\s*)((?:https?:|git\+|git:|ssh:)[^\"\s,}]+)")
+TARBALL = re.compile(r"^https://registry\.(?:npmjs\.org|yarnpkg\.com)/((?:@[^/]+(?:/|%2[fF]))?[^/@]+)/-/[^/]+?-(\d+\.\d+\.\d+[^/]*?)\.tgz(?:[#?].*)?$")
 PUBLIC = ("https://registry.npmjs.org/", "https://registry.yarnpkg.com/")
 
 
@@ -67,7 +69,8 @@ PYPROJECT_SOURCE = re.compile(
     r"|@[ \t]*(?:git\+|https?://)[^\n\"']*|\bgit[ \t]*=[ \t]*[\"'][^\n\"']*",
     re.M,
 )
-URL_SECTION = re.compile(r"^[ \t]*\[\[?(?:tool\.(?:poetry\.source|uv\.index|uv\.sources)|source)\b", re.M)
+URL_SECTION = re.compile(r"[ \t]*\[\[?(?:tool\.(?:poetry\.source|uv\.index|uv\.sources)|source)\b")
+TABLE = re.compile(r"^[ \t]*\[[^\n]*", re.M)
 CARGO = re.compile(r"^[ \t]*\[(?:patch\b|replace\])[^\n]*|\b(?:git|registry)[ \t]*=[ \t]*\"[^\n\"]*\"|^[ \t]*replace-with[ \t]*=[^\n]*", re.M)
 MAVEN_BLOCK = re.compile(r"<(?:repository|pluginRepository|mirror)>")
 MAVEN_URL = re.compile(r"<url>\s*([^<\s]{1,300})")
@@ -83,6 +86,8 @@ def _python(source: Source) -> Iterator[Finding]:
         pattern = PYPROJECT_SOURCE
     else:
         return
+    tables = [(m.start(), bool(URL_SECTION.match(m.group(0)))) for m in TABLE.finditer(source.text)] if pattern is PYPROJECT_SOURCE else []
+    starts = [start for start, _ in tables]
     found = 0
     for match in pattern.finditer(source.text):
         line = match.group(0).strip()
@@ -90,8 +95,8 @@ def _python(source: Source) -> Iterator[Finding]:
             continue
         # A bare `url =` in pyproject matters only in a package source table.
         if pattern is PYPROJECT_SOURCE and line.startswith("url"):
-            tables = [t.start() for t in URL_SECTION.finditer(source.text, 0, match.start())]
-            if not tables or "\n[" in source.text[tables[-1] + 1 : match.start()]:
+            current = bisect_right(starts, match.start()) - 1
+            if current < 0 or not tables[current][1]:
                 continue
         yield finding(source, "LS404", "medium", title, match.start(), line)
         found += 1
@@ -116,6 +121,61 @@ def _other_ecosystems(source: Source) -> Iterator[Finding]:
         yield finding(source, "LS406", "medium", "Java packages come from an additional repository", url.start(), url.group(1))
 
 
+def npm_entries(data) -> Iterator[Tuple[str, dict]]:
+    """Name and entry for everything a package-lock records, in both of its shapes."""
+    if not isinstance(data, dict):
+        return
+    packages = data.get("packages")
+    if isinstance(packages, dict):
+        for key, entry in packages.items():
+            if key and isinstance(entry, dict):
+                yield entry.get("name") or key.rsplit("node_modules/", 1)[-1], entry
+        return
+    stack = [data.get("dependencies")]
+    while stack:
+        entries = stack.pop()
+        if isinstance(entries, dict):
+            for name, entry in entries.items():
+                if isinstance(entry, dict):
+                    stack.append(entry.get("dependencies"))
+                    version = entry.get("version")
+                    if isinstance(version, str) and version.startswith("npm:"):
+                        name, version = version[4:].rsplit("@", 1)[0], version.rsplit("@", 1)[-1]
+                        entry = dict(entry, version=version)
+                    yield name, entry
+
+
+def _lockfile(source: Source) -> Iterator[Finding]:
+    foreign: List[Tuple[int, str]] = []
+    swapped: List[Tuple[int, str]] = []
+    if source.name in ("package-lock.json", "npm-shrinkwrap.json"):
+        data = load_json(source.text)
+        if data is None and source.text.strip():
+            yield finding(source, "LS308", "medium", "Lockfile could not be parsed")
+        for name, entry in npm_entries(data):
+            resolved = entry.get("resolved")
+            if not isinstance(resolved, str) or entry.get("link"):
+                continue
+            offset = max(source.text.find(resolved), 0)
+            if not resolved.startswith(PUBLIC):
+                foreign.append((offset, resolved))
+                continue
+            match = TARBALL.match(resolved)
+            if match:
+                actual = match.group(1).replace("%2f", "/").replace("%2F", "/")
+                version = entry.get("version")
+                if actual != name or (isinstance(version, str) and version[:1].isdigit() and version.split("+")[0] != match.group(2).split("+")[0]):
+                    swapped.append((offset, "%s %s: %s" % (name, version, resolved)))
+        if isinstance(data, dict) and isinstance(data.get("resolved"), str) and not data["resolved"].startswith(PUBLIC):
+            foreign.append((0, data["resolved"]))
+    else:
+        foreign = [(m.start(), m.group(1)) for m in RESOLVED.finditer(source.text) if not m.group(1).startswith(PUBLIC)]
+    for offset, url in foreign[:5]:
+        yield finding(source, "LS402", "medium", "Lockfile downloads from outside the public registry", offset, url)
+    for offset, detail in swapped[:5]:
+        yield finding(source, "LS407", "high", "Lockfile entry downloads a different package or version", offset, detail)
+
+
 def analyze(source: Source) -> Iterator[Finding]:
     for name, spec in list(redirects(source).items())[:20]:
         offset = max(source.text.find(spec), 0)
@@ -127,6 +187,4 @@ def analyze(source: Source) -> Iterator[Finding]:
             offset = max(source.text.find('"%s"' % name), 0)
             yield finding(source, "LS401", "medium", "Dependency comes from outside the registry", offset, "%s: %s" % (name, spec))
     if source.name in LOCKFILES:
-        foreign = [m for m in RESOLVED.finditer(source.text) if not m.group(1).startswith(PUBLIC)]
-        for match in foreign[:5]:
-            yield finding(source, "LS402", "medium", "Lockfile downloads from outside the public registry", match.start(), match.group(1))
+        yield from _lockfile(source)

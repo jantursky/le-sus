@@ -5,7 +5,7 @@ from typing import Iterator
 from ..model import Finding, Source
 from .common import finding, load_json, matches
 
-LIFECYCLE = ("preinstall", "install", "postinstall", "preprepare", "prepare", "postprepare")
+LIFECYCLE = ("preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare")
 RISKY = re.compile(r"curl|wget|https?://|\bnode\s+-e\b|\bpython3?\s+-c\b|base64|powershell|\|\s*(?:ba)?sh\b", re.I)
 FOLDER_OPEN = re.compile(r"[\"']runOn[\"'][ \t]*:[ \t]*[\"']folderOpen[\"']")
 GIT_COMMANDS = re.compile(
@@ -21,6 +21,7 @@ GIT_HOOK = re.compile(r"/\.git/(?:modules/.+/)?hooks/[^/]+$")
 GIT_CONFIG = re.compile(r"/\.git/(?:modules/.+/)?config$")
 HUSKY = re.compile(r"/\.husky/[^/_][^/.]*$")
 YARN_PATH = re.compile(r"^yarnPath[ \t]*:[^\n]*", re.M)
+NPM_RUNS = re.compile(r"^[ \t]*(?:script-shell|node-options|git|shell|onload-script)[ \t]*=[^\n]*", re.M)
 PR_TARGET = re.compile(r"\bpull_request_target\b")
 DIRECT = {
     ".envrc": "Runs when a shell enters the folder (direnv)",
@@ -73,6 +74,8 @@ def analyze(source: Source) -> Iterator[Finding]:
         yield finding(source, "LS309", "high" if RISKY.search(source.text) else "low", "Git hook managed by husky")
     if source.name in DIRECT:
         yield finding(source, "LS310", "medium", DIRECT[source.name])
+    if source.name.endswith("npmrc"):
+        yield from matches(source, NPM_RUNS, "LS313", "high", "npm config makes npm run a program from this setting")
     if source.name == ".yarnrc.yml":
         yield from matches(source, YARN_PATH, "LS310", "medium", "Yarn runs a file shipped with the project")
     if source.name in ("makefile", "gnumakefile") and RISKY.search(source.text):

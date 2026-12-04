@@ -1,6 +1,9 @@
 """Reads a file, folder or archive into memory without writing or following links."""
+import bz2
+import gzip
 import lzma
 import os
+import re
 import stat
 import tarfile
 import zipfile
@@ -15,11 +18,22 @@ MAX_FILES = 20000
 MEDIA = (b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"wOFF", b"wOF2", b"\x00\x00\x01\x00", b"\x00\x01\x00\x00", b"OTTO", b"\x00\x00\x00\x01Bud1")
 EXECUTABLE = (b"MZ", b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\x00asm")
 COMPILED = (".pyc", ".pyo", ".exe", ".dll", ".so", ".dylib", ".node", ".wasm", ".class", ".jar")
-TEXT = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".py", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".rb", ".php",
+TEXT = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".py", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".rb", ".php",
         ".json", ".yml", ".yaml", ".toml", ".ini", ".cfg", ".md", ".mdx", ".txt", ".html", ".css", ".env", "npmrc")
 SKIPPED_DIRS = {"node_modules", ".venv", "venv", "__pycache__", ".next", ".codegraph"}
 ARCHIVES = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz")
-DAMAGED = (OSError, EOFError, zipfile.BadZipFile, tarfile.TarError, zlib.error, lzma.LZMAError)
+DAMAGED = (OSError, EOFError, ValueError, NotImplementedError, RuntimeError, RecursionError, zipfile.BadZipFile, tarfile.TarError,
+           zlib.error, lzma.LZMAError)
+# The largest single read and the furthest position allowed inside a decompressed tar.
+MAX_READ = 2 * MAX_FILE
+MAX_STREAM = 1024 * 1024 * 1024
+COMPRESSION = ((b"\x1f\x8b", gzip.open), (b"BZh", bz2.open), (b"\xfd7zXZ\x00", lzma.open))
+# Strings that have no business inside an image or a font.
+DRESSED = re.compile(rb"^#!/|\beval\(|\brequire\(['\"]|child_process|\bimport (?:os|subprocess)\b|process\.env|\bfetch\(")
+SCRIPTLIKE = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".py", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".rb", ".php")
+# What git itself keeps at the top of its directory.
+GIT_OWN = re.compile(r"^(?:HEAD|config(?:\.worktree)?|description|index|packed-refs|shallow|gc\.log|gc\.pid|[A-Z_]+_HEAD|[A-Z_]+MSG|MERGE_\w+|AUTO_MERGE|sharedindex\.\w+|\w*\.lock|gitk\.cache|\.DS_Store)$")
+GIT_HEAD = re.compile(rb"^(?:ref: |[0-9a-f]{40})")
 
 
 class Budget:
@@ -79,12 +93,22 @@ def _encoding(data: bytes) -> str:
     return "utf-8-sig"
 
 
+def _text(data: bytes, encoding: str) -> str:
+    return data.decode(encoding, errors="replace").replace("\x00", " ")
+
+
 def _decode(data: bytes, path: str, coverage: Coverage, notes: List[Finding]) -> Iterator[Source]:
     lower = path.lower()
     encoding = _encoding(data)
     if lower.endswith(COMPILED) or data.startswith(EXECUTABLE):
         notes.append(Finding("LS111", "medium", "Compiled or executable file that cannot be reviewed", path))
         coverage.skip("compiled or executable, not analyzed", path, incomplete=True)
+        return
+    if data.startswith(MEDIA) and not lower.endswith(TEXT) and DRESSED.search(data):
+        notes.append(Finding("LS114", "medium", "Image or font file contains code", path))
+        coverage.analyzed += 1
+        # Analyze it as the script it can be run as.
+        yield Source(path + "#as-code.js", _text(data, "utf-8"))
         return
     if encoding == "utf-8-sig" and b"\x00" in data:
         if lower.endswith(TEXT):
@@ -96,7 +120,11 @@ def _decode(data: bytes, path: str, coverage: Coverage, notes: List[Finding]) ->
             coverage.skip("binary, not analyzed", path, incomplete=True)
             return
     coverage.analyzed += 1
-    yield Source(path, data.decode(encoding, errors="replace").replace("\x00", " "))
+    yield Source(path, _text(data, encoding))
+    if encoding in ("utf-16-le", "utf-16-be"):
+        # Guessed, not declared. Interpreters may read these bytes as UTF-8, so look both ways.
+        notes.append(Finding("LS110", "medium", "NUL bytes in a text file", path))
+        yield Source(path, _text(data, "utf-8"))
 
 
 def _file(full: str, shown: str, coverage: Coverage, budget: Budget) -> Iterator[Source]:
@@ -124,12 +152,13 @@ def _folder(root: str, coverage: Coverage, budget: Budget) -> Iterator[Source]:
     for current, dirs, files in os.walk(root, onerror=failed):
         relative = os.path.relpath(current, root).replace(os.sep, "/")
         prefix = "" if relative == "." else relative + "/"
-        if ".git" in dirs:
+        if ".git" in dirs and (current == root or _has_head(os.path.join(current, ".git"))):
             dirs.remove(".git")
             yield from _git(os.path.join(current, ".git"), prefix + ".git/", coverage, budget)
-        if "HEAD" in files and "config" in files and "objects" in dirs:
+        if "HEAD" in files and "config" in files and "objects" in dirs and _has_head(current):
             # A bare repository under any name: git honours its config and hooks too.
-            yield from _git(current, prefix + "[bare]/.git/", coverage, budget)
+            yield from _git(current, prefix + "[bare]/.git/", coverage, budget, bare=True)
+            yield from _planted(os.path.join(current, "objects"), prefix + "objects/", coverage, budget)
             dirs[:] = [d for d in dirs if d not in ("objects", "hooks")]
             files = [f for f in files if f != "config"]
         for name in sorted(dirs):
@@ -147,11 +176,43 @@ def _folder(root: str, coverage: Coverage, budget: Budget) -> Iterator[Source]:
                 yield from _file(full, prefix + name, coverage, budget)
 
 
-def _git(git: str, prefix: str, coverage: Coverage, budget: Budget) -> Iterator[Source]:
+def _has_head(git: str) -> bool:
+    head = os.path.join(git, "HEAD")
+    try:
+        if not stat.S_ISREG(os.lstat(head).st_mode):
+            return False
+        with open(head, "rb") as handle:
+            return bool(GIT_HEAD.match(handle.read(100)))
+    except OSError:
+        return False
+
+
+def _planted(folder: str, prefix: str, coverage: Coverage, budget: Budget, top: bool = False) -> Iterator[Source]:
+    """Scripts have no reason to sit among git's own files, and code can load them from there."""
+    if os.path.islink(folder):
+        return
+    for current, dirs, files in os.walk(folder):
+        relative = os.path.relpath(current, folder).replace(os.sep, "/")
+        shown = prefix + ("" if relative == "." else relative + "/")
+        if top and relative == ".":
+            # Hooks and modules are read on their own; ref and log names may look like file names.
+            dirs[:] = [d for d in dirs if d not in ("hooks", "modules", "refs", "logs", "worktrees", "rr-cache")]
+        for name in sorted(files):
+            script = name.lower().endswith(SCRIPTLIKE + COMPILED)
+            if script:
+                budget.notes.append(Finding("LS314", "medium", "Script stored inside a git directory, where git keeps none", shown + name))
+            # Unknown files at the top are read too, since code can load them without an extension.
+            if script or (top and relative == "." and not GIT_OWN.match(name)):
+                yield from _file(os.path.join(current, name), shown + name, coverage, budget)
+
+
+def _git(git: str, prefix: str, coverage: Coverage, budget: Budget, bare: bool = False) -> Iterator[Source]:
     """Only the parts of a git directory that can run commands."""
     if os.path.islink(git) or os.path.isfile(git):
         yield from _file(git, prefix.rstrip("/"), coverage, budget)
         return
+    if not bare:
+        yield from _planted(git, prefix, coverage, budget, top=True)
     stack = [(git, prefix)]
     while stack:
         folder, shown = stack.pop()
@@ -160,7 +221,12 @@ def _git(git: str, prefix: str, coverage: Coverage, budget: Budget) -> Iterator[
             yield from _file(config, shown + "config", coverage, budget)
         hooks = os.path.join(folder, "hooks")
         if os.path.isdir(hooks) and not os.path.islink(hooks):
-            for name in sorted(os.listdir(hooks)):
+            try:
+                names = sorted(os.listdir(hooks))
+            except OSError:
+                coverage.skip("unreadable", shown + "hooks/", incomplete=True)
+                names = []
+            for name in names:
                 if not name.endswith(".sample"):
                     yield from _file(os.path.join(hooks, name), shown + "hooks/" + name, coverage, budget)
         modules = os.path.join(folder, "modules")
@@ -180,18 +246,60 @@ def _archive(target: str, coverage: Coverage, budget: Budget) -> Iterator[Source
                     if not item.is_dir():
                         yield from _member(item.filename, item.file_size, lambda: archive.open(item), coverage, budget)
         else:
-            with tarfile.open(target) as archive:
-                for item in archive:
-                    if item.isfile():
-                        yield from _member(item.name, item.size, lambda: archive.extractfile(item), coverage, budget)
-                    elif not item.isdir():
-                        coverage.skip("link or special archive entry", item.name, incomplete=True)
+            yield from _tar(target, coverage, budget)
     except DAMAGED:
         coverage.skip("damaged or unsupported archive", os.path.basename(target), incomplete=True)
 
 
+class _Bounded:
+    """A decompressed stream that refuses the reads a hostile header can ask for."""
+
+    def __init__(self, raw) -> None:
+        self.raw = raw
+
+    def read(self, size: int = -1) -> bytes:
+        if size < 0 or size > MAX_READ:
+            raise OSError("archive asks for too much at once")
+        return self.raw.read(size)
+
+    def seek(self, position: int, whence: int = 0) -> int:
+        if whence != 0 or position > MAX_STREAM:
+            raise OSError("archive is too large to walk")
+        return self.raw.seek(position)
+
+    def tell(self) -> int:
+        return self.raw.tell()
+
+
+def _tar(target: str, coverage: Coverage, budget: Budget) -> Iterator[Source]:
+    with open(target, "rb") as handle:
+        magic = handle.read(6)
+    opener = next((o for m, o in COMPRESSION if magic.startswith(m)), open)
+    with opener(target, "rb") as raw:
+        stream = _Bounded(raw)
+        with tarfile.open(fileobj=stream, mode="r:") as archive:
+            for item in archive:
+                if item.isfile():
+                    yield from _member(item.name, item.size, lambda: archive.extractfile(item), coverage, budget)
+                elif not item.isdir():
+                    coverage.skip("link or special archive entry", item.name, incomplete=True)
+            # tarfile stops quietly at a bad header; after a real end there is only padding.
+            stream.seek(archive.offset)
+            while True:
+                rest = stream.read(65536)
+                if rest.strip(b"\x00"):
+                    coverage.skip("data after a damaged archive header", os.path.basename(target), incomplete=True)
+                if not rest or rest.strip(b"\x00"):
+                    break
+                if stream.tell() > archive.offset + MAX_READ:
+                    coverage.skip("long padding at the end of the archive", os.path.basename(target), incomplete=True)
+                    break
+
+
 def _member(name, size, opener, coverage: Coverage, budget: Budget) -> Iterator[Source]:
     name = name.replace("\\", "/")
+    while name.startswith("./"):
+        name = name[2:]
     if name.startswith("/") or ".." in name.split("/"):
         coverage.skip("archive entry escapes its folder", name, incomplete=True)
     if size > MAX_FILE:
@@ -204,7 +312,7 @@ def _member(name, size, opener, coverage: Coverage, budget: Budget) -> Iterator[
         try:
             with opener() as handle:
                 data: bytes = handle.read(MAX_FILE)
-        except DAMAGED + (RuntimeError, NotImplementedError):
+        except DAMAGED:
             coverage.skip("encrypted or damaged archive entry", name, incomplete=True)
             return
         yield from _decode(data, name, coverage, budget.notes)
