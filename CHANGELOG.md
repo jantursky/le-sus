@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-04
+
 ### Added
 
 - Browser demo: while Claude works, a panel shows a progress bar, the stage the request has reached (sending, reading, writing), the elapsed time, how many findings are already assessed, and the Stop button.
@@ -25,6 +27,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 ### Fixed
 
 - Browser demo: verification now also receives the other findings (without surrounding lines), whether online lookups ran, and for a package loaded by a build config its declaring line and lockfile status. With only one place to read, the answer is "cannot tell" instead of "not connected".
+- A mistake on the command line exited with 2, the code for high-risk indicators; it now exits with 64.
+- Browser demo: Python wheels and eggs larger than 2 MiB were emptied before the scan and reported as damaged.
+- Browser demo: the privacy table names the hosts a GitHub link check really contacts.
 - Copying an object with `pickle.loads(pickle.dumps(...))` was reported as fetched content reaching execution.
 
 ## [1.2.0] - 2026-12-04
