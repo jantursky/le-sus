@@ -388,6 +388,13 @@ class CommandLine(Case):
         self.assertEqual(self.run_cli(".").returncode, 2)
         self.assertEqual(self.run_cli(".", "--output", "a.js").returncode, 64)
 
+    def test_command_line_mistakes_do_not_look_like_verdicts(self):
+        for args in ((), (".", "--format", "xml"), (".", "--nonsense")):
+            with self.subTest(args=args):
+                result = self.run_cli(*args)
+                self.assertEqual(result.returncode, 64, result.stderr)
+                self.assertIn("usage:", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

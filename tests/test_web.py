@@ -14,7 +14,7 @@ sys.path.insert(0, WEB)
 
 import bridge  # noqa: E402
 import build  # noqa: E402
-from lesus import cli, connections  # noqa: E402
+from lesus import cli, connections, walker  # noqa: E402
 from lesus.model import Source  # noqa: E402
 
 
@@ -155,6 +155,14 @@ class Surroundings(Case):
         self.write("package.json", '{"dependencies": {"theme-helper": "1.0.0"}, "k": "npm_' + "a1B2" * 9 + '"}')
         snippet = next(s for s in self.context() if s["rule"] == "LS306")
         self.assertEqual(snippet["dependency"]["declared"], {"path": "package.json"})
+
+
+class Limits(unittest.TestCase):
+    def test_the_page_reads_every_archive_the_scanner_does(self):
+        with open(os.path.join(WEB, "worker.js"), encoding="utf-8") as handle:
+            pattern = re.search(r"const ARCHIVE = /(.+)/i;", handle.read()).group(1)
+        for suffix in walker.ARCHIVES:
+            self.assertRegex("name" + suffix, pattern)
 
 
 class Connected(Case):

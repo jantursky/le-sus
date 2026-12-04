@@ -144,9 +144,16 @@ def _read_mentioned(target, mentioned, analyzed, findings, coverage, fs=DISK) ->
         position += 1
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        """A mistake on the command line must not exit with the code of a verdict."""
+        self.print_usage(sys.stderr)
+        self.exit(64, "%s: error: %s\n" % (self.prog, printable(message, 400)))
+
+
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(prog="le-sus", description="Investigate a repo, folder, file or archive without running it.")
-    parser.add_argument("target", help="a folder, file or archive, a published package as npm:name[@version] or pypi:name[==version], "
+    parser = _Parser(prog="le-sus", description="Investigate a repo, folder, file or archive without running it.")
+    parser.add_argument("target", help="a folder, file or archive (zip, tar, wheel or egg), a published package as npm:name[@version] or pypi:name[==version], "
                         "or a public GitHub repository as https://github.com/owner/repo or github:owner/repo[@ref]")
     parser.add_argument("--against", default="", help="for a package: the earlier version to compare with (default: the release before)")
     parser.add_argument("--online", action="store_true", help="check npm packages against the public registry and OSV (sends names and locked versions)")

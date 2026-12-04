@@ -14,7 +14,7 @@ const REQUEST_TIME = 30000;
 const ARCHIVE_TIME = 180000;
 const FOLLOW_ROUNDS = 10;
 const SKIPPED = new Set(["node_modules", ".venv", "venv", "__pycache__", ".next", ".codegraph"]);
-const ARCHIVE = /\.(zip|tar|tar\.gz|tgz|tar\.bz2|tar\.xz)$/i;
+const ARCHIVE = /\.(zip|whl|egg|tar|tar\.gz|tgz|tar\.bz2|tar\.xz)$/i;
 
 let engine;
 

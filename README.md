@@ -6,7 +6,7 @@
 
 **[Try it in your browser](https://le-sus.vercel.app)**. Your files are not uploaded.
 
-An [Agent Skill](https://agentskills.io/) that investigates a repository, folder, file or zip/tar archive before you trust it. Nothing in the target is run, installed or extracted.
+An [Agent Skill](https://agentskills.io/) that investigates a repository, folder, file or zip/tar archive (Python wheels and eggs included) before you trust it. Nothing in the target is run, installed or extracted.
 
 It looks for:
 
