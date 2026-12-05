@@ -1,7 +1,7 @@
 import hashlib
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List
+from typing import Dict, List, Set
 
 SEVERITIES = ("high", "medium", "low", "info")
 EVIDENCE_LIMIT = 160
@@ -80,6 +80,8 @@ class Coverage:
     # For each path a finding can carry, one digest of all the content read for it, in order and with repeats,
     # so that a baseline can tell whether anything changed. Not part of any report.
     digests: Dict[str, str] = field(default_factory=dict, repr=False)
+    # Files in a language of build hooks that fetch or decode something. Not part of any report either.
+    fetching: Dict[str, Set[str]] = field(default_factory=dict, repr=False)
 
     def skip(self, reason: str, path: str, incomplete: bool = False) -> None:
         self.skipped.setdefault(reason, []).append(path)

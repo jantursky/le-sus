@@ -23,7 +23,7 @@ MAX_FILES = 20000
 MEDIA = (b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"wOFF", b"wOF2", b"\x00\x00\x01\x00", b"\x00\x01\x00\x00", b"OTTO", b"\x00\x00\x00\x01Bud1")
 EXECUTABLE = (b"MZ", b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\x00asm")
 COMPILED = (".pyc", ".pyo", ".exe", ".dll", ".so", ".dylib", ".node", ".wasm", ".class", ".jar", ".msi", ".msp", ".scr")
-TEXT = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".py", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".rb", ".php", ".vbs", ".vba", ".hta", ".svg",
+TEXT = (".rs", ".go", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".py", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".rb", ".php", ".vbs", ".vba", ".hta", ".svg",
         ".json", ".yml", ".yaml", ".toml", ".ini", ".cfg", ".md", ".mdx", ".txt", ".html", ".css", ".env", "npmrc")
 SKIPPED_DIRS = {"node_modules", ".venv", "venv", "__pycache__", ".next", ".codegraph"}
 # Python wheels and eggs are zip files under another name.

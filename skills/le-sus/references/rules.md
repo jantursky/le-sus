@@ -35,6 +35,14 @@
 | LS314 | medium | Script stored inside a git directory |
 | LS315 | high or medium | Git takes configuration or hooks from elsewhere: `commondir`, `include`, symlinked hooks, modules or worktrees |
 | LS316 | high or medium | Python `.pth` file line that runs at every start |
+| LS317 | high | Workflow or composite action expands event text that outsiders write (titles, bodies, branch names, commit messages) inside a `run` step; expressions that only answer true or false are not counted |
+| LS318 | low | Action from a third party used by tag or branch instead of a full commit (`actions/` and `github/` are not counted) |
+| LS319 | medium | Workflow grants `permissions: write-all` |
+| LS320 | high or low | Rust build script (`build.rs`, or the one `Cargo.toml` names); high when it fetches or decodes |
+| LS321 | high or low | `//go:generate` command; high when it fetches, or runs a remote module at a branch or `latest` |
+| LS322 | high or low | Ruby `extconf.rb`; high when it fetches or decodes |
+| LS323 | high or low | Composer script on an install or update event; high when the command, or a file it names, fetches or decodes |
+| LS324 | high or low | Python build backend shipped in the project (`backend-path`); high when its module fetches or decodes |
 | LS401 | medium, low for a folder inside the target | npm dependency from git, URL or path; low for a folder inside the target whose `package.json` was read |
 | LS402 | medium | Lockfile URL outside the public registry |
 | LS403 | medium | `overrides` or `resolutions` pointing at another package or origin |
@@ -42,6 +50,7 @@
 | LS405 | medium | Cargo git, registry, patch, replace or source replacement |
 | LS406 | medium | Additional Maven or Gradle repository or mirror |
 | LS407 | high | package-lock entry whose public address is another package or version |
+| LS408 | medium or low | `go.mod` replacement by another module or a folder outside the target; low for a folder inside it |
 | LS410 | high | Online: package not on the public registry |
 | LS411 | medium | Online: package younger than 30 days; its dependencies are checked too |
 | LS412 | low | Online: published package has install scripts |
@@ -100,6 +109,8 @@
 
 A scan that runs longer than two minutes stops and is incomplete. The MCP report lists 20 findings per rule and counts the rest.
 
+Workflows are read line by line, not as YAML: steps written with anchors, aliases or unusual flow syntax can be missed, and scripts passed to other inputs than `run` are not judged. Build hooks of Rust, Go, Ruby, PHP and Python are found by file name and manifest, and rated by words in the files they name; what those files import is not traced, and a Composer callback written as a class method is not followed to its file. `go generate` runs only when someone asks for it.
+
 LS701 to LS704 are patterns within one file, not program analysis: values passed between files, renamed functions and built-up strings get past them. Files that agent instructions point at are read in folder targets only.
 
 PDF, Office, RTF and image files are read up to 12 MiB, with unpacked parts up to 8 MiB each and 48 MiB in all. They are not rendered: text drawn with embedded fonts and text in old binary Office files is missed, compiled macro code is not compared with its source, and pixels are not examined.
@@ -108,6 +119,6 @@ npm, yarn and pnpm lockfiles are read up to 20 MiB; over 2 MiB they get the depe
 
 Repository targets read one commit of a public GitHub repository: up to 3,000 files and 60 MiB, no history, no submodules, no Git LFS content, and dependency folders only where something runs or points at them. Files past the limit are still fetched, within 300 files and 10 MiB, when something runs or points at them.
 
-`--online` checks for a project cover npm only: up to 300 registry lookups and 5,000 locked versions in OSV. Names that look private are never sent and leave the result incomplete: scopes with their own registry, locked entries without a public address (package-lock) or with a non-public one, and names shared with a local package unless a lockfile proves them public.
+`--online` checks for a project: up to 300 npm registry lookups, and up to 5,000 locked versions in OSV for each of npm, PyPI, crates.io and Go. Python pins are read from `requirements*.txt` (also in a `requirements/` folder), `poetry.lock` and `uv.lock`, up to 2 MiB each; ranges are not looked up. A Python name is not sent without proof of origin when the project names another index (in a Python configuration, a build or CI file, a command or an environment variable), includes requirements that are not read as such, or owns that name. A Go module is not sent when it shares a publisher with the project's own module path, takes part in a `go.mod` replacement, or the project sets `GOPRIVATE`, `GOPROXY`, `GONOPROXY`, `GONOSUMDB`, `GOINSECURE`, `GOSUMDB`, `GOAUTH` or `insteadOf`. A name that any lock file marks as private or local is not sent without proof for that exact version. When a file that could hold such a setting was not read (too large, a symbolic link, past a time or size limit), only pins that state the public index are sent. Every name held back leaves the result incomplete. Names that look private are never sent and leave the result incomplete: scopes with their own registry, locked entries without a public address (package-lock) or with a non-public one, and names shared with a local package unless a lockfile proves them public.
 
 Evidence is redacted for common token shapes, credentials in addresses, labelled secrets and MCP environment values. A secret in an unusual shape can still appear.

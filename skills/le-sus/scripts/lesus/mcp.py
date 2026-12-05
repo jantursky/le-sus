@@ -44,8 +44,8 @@ TOOL = {
             "online": {
                 "type": "boolean",
                 "default": False,
-                "description": "Allow requests to the public registries and OSV. For a project it checks npm packages and "
-                "sends their names and locked versions, so ask the user first if the project is private.",
+                "description": "Allow requests to the public registries and OSV. For a project it checks npm packages, and pinned "
+                "Python, Rust and Go versions, and sends their names and versions, so ask the user first if the project is private.",
             },
         },
         "required": ["target"],

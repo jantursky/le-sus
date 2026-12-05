@@ -1,6 +1,7 @@
-"""Optional lookup of locked npm versions in the OSV database. Sends names and versions only."""
+"""Optional lookup of locked versions in the OSV database. Sends names and versions only."""
 import http.client
 import json
+import re
 import urllib.request
 from typing import Callable, Dict, Iterator, List, Tuple
 
@@ -12,6 +13,12 @@ BATCH = 500
 MAX_VERSIONS = 5000
 MAX_BODY = 20 * 1024 * 1024
 MAX_ADVISORIES = 50
+# What a name may look like before it is put into a question, outside npm.
+NAMES = {
+    "PyPI": re.compile(r"[A-Za-z0-9][\w.-]{0,200}\Z"),
+    "crates.io": re.compile(r"[A-Za-z][\w-]{0,63}\Z"),
+    "Go": re.compile(r"(?=.{1,500}\Z)[\w.~-]+(?:/[\w.~+-]+)*\Z"),
+}
 
 
 def post(payload: dict) -> dict:
@@ -36,7 +43,8 @@ def check(
     locked: Dict[Tuple[str, str], str], coverage: Coverage, send: Callable[[dict], dict] = post, ecosystem: str = "npm"
 ) -> Iterator[Finding]:
     """`locked` maps (name, version) to the lockfile that pins it."""
-    pairs: List[Tuple[str, str]] = sorted(p for p in locked if NAME.match(p[0]))
+    valid = NAMES.get(ecosystem, NAME)
+    pairs: List[Tuple[str, str]] = sorted(p for p in locked if valid.match(p[0]))
     if not pairs:
         return
     if len(pairs) > MAX_VERSIONS:
@@ -65,4 +73,4 @@ def check(
             elif advisories < MAX_ADVISORIES:
                 advisories += 1
                 yield Finding("LS414", "low", "Locked version has known vulnerabilities", locked[name, version], 0, printable(label))
-    coverage.online += "; %d locked version(s) checked in OSV" % checked
+    coverage.online += "; %d locked %sversion(s) checked in OSV" % (checked, "" if ecosystem == "npm" else ecosystem + " ")

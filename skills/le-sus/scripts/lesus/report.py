@@ -21,7 +21,7 @@ def _clean(finding: Finding) -> dict:
 
 def seen_coverage(coverage: Coverage) -> dict:
     seen = asdict(coverage)
-    del seen["digests"]
+    del seen["digests"], seen["fetching"]
     seen["skipped"] = {k: [printable(p, 400, secrets=False) for p in v] for k, v in coverage.skipped.items()}
     return seen
 

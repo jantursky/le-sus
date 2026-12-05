@@ -4,7 +4,7 @@ from typing import Iterator, Optional, Pattern
 
 from ..model import FULL_TEXT, Finding, Source, printable
 
-CODE = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".py", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".rb", ".php", ".vbs", ".vba", ".hta")
+CODE = (".rs", ".go", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".py", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".rb", ".php", ".vbs", ".vba", ".hta")
 PROSE = (".md", ".mdx", ".txt", ".rst")
 
 

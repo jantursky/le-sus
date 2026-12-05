@@ -1,4 +1,5 @@
 import argparse
+import dataclasses
 import os
 import posixpath
 import sys
@@ -6,12 +7,14 @@ import time
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from . import __version__, accept, follow, github, osv, package, progress, registry, report, sarif
-from .analyzers import agents, analyze, dependencies
+from .analyzers import agents, analyze, dependencies, triggers
 from .model import EXIT_CODES, FULL_TEXT, LOCKFILES, SEVERITIES, Coverage, Finding, Source, printable, verdict
 from .private import Plan
 from .walker import DISK, exists_inside, read_inside, walk
 
 MAX_MENTIONED = 200
+MAX_HOOKS = 2000
+MAX_RESTED = 20000
 # Crafted files can be slow to match; past this the answer is "incomplete" rather than late.
 MAX_SECONDS = 120
 
@@ -22,6 +25,7 @@ def _read(target: str, coverage: Coverage, findings: List[Finding], plan: Plan, 
     triggered: Dict[str, str] = {}
     pointing: List[Tuple[Source, list]] = []
     partial = set()
+    hooks: List[tuple] = []
     deadline = time.monotonic() + MAX_SECONDS
     for source in walk(target, coverage, findings, fs):
         if time.monotonic() > deadline:
@@ -29,6 +33,8 @@ def _read(target: str, coverage: Coverage, findings: List[Finding], plan: Plan, 
             break
         analyzed.add(source.path)
         _analyze(source, findings, coverage)
+        if len(hooks) < MAX_HOOKS:
+            hooks.extend((source,) + hook for hook in follow.hooks(source))
         if source.name in LOCKFILES and len(source.text) > FULL_TEXT:
             partial.add(source.path)
         if source.name == "package.json":
@@ -47,11 +53,25 @@ def _read(target: str, coverage: Coverage, findings: List[Finding], plan: Plan, 
         except Exception as error:
             coverage.skip("analysis failed (%s)" % type(error).__name__, source.path, incomplete=True)
     for path in sorted(triggered):
-        if any(path + ending in partial for ending in follow.RESOLUTIONS):
+        if any(path + ending in partial for ending in follow.resolutions(triggered[path])):
             coverage.skip("started by a trigger but read for dependencies and credentials only", path, incomplete=True)
+    _venv_settings(target, plan, coverage, fs)
     _judge_local(pointing, analyzed, findings)
     _follow(target, triggered, analyzed, findings, coverage, fs)
     _read_mentioned(target, mentioned, analyzed, findings, coverage, fs)
+    _judge_hooks(hooks, coverage, findings)
+
+
+def _venv_settings(target: str, plan: Plan, coverage: Coverage, fs=DISK) -> None:
+    """pip reads a configuration of each virtual environment, which the walk leaves out with the folder."""
+    if not fs.isdir(target):
+        return
+    folders = [p for reason, paths in coverage.skipped.items() if reason.startswith("dependency or build folder") for p in paths]
+    for folder in [p for p in folders if p.rstrip("/").rsplit("/", 1)[-1] in ("venv", ".venv")][:50]:
+        for name in ("pip.conf", "pip.ini"):
+            if exists_inside(target, folder + name, fs):
+                for source in read_inside(target, folder + name, Coverage(), [], fs):
+                    plan.read(source)
 
 
 def _judge_local(pointing, analyzed, findings: List[Finding]) -> None:
@@ -69,7 +89,52 @@ def _judge_local(pointing, analyzed, findings: List[Finding]) -> None:
                 findings.append(dependencies.local_finding(source, name, spec, False))
 
 
+def _judge_hooks(hooks, coverage: Coverage, findings: List[Finding]) -> None:
+    """A build hook is as grave as the code it starts, which may lie in files read earlier or later.
+
+    Its findings rest on those files too, so that a baseline notices when they change.
+    """
+    if not hooks:
+        return
+    below: Dict[str, List[str]] = {}
+    for path in coverage.digests:
+        names = {path, path[:-3] if path.endswith(".py") else path, "."}
+        parent = path
+        while "/" in parent:
+            parent = parent.rsplit("/", 1)[0]
+            names.add(parent)
+        for name in names:
+            below.setdefault(name, []).append(path)
+    reported: Dict[Tuple[str, str, str], int] = {}
+    for at, item in enumerate(findings):
+        reported.setdefault((item.path, item.rule, item.evidence if item.rule == "LS323" else ""), at)
+    rested = set()
+    for source, rule, event, command, files in hooks:
+        started = sorted({p for f in files for p in below.get(f, ())})
+        for path in started:
+            if (source.path, path) not in rested and len(rested) < MAX_RESTED:
+                rested.add((source.path, path))
+                coverage.remember(source.path, path + "\0" + coverage.digests[path])
+        language = {"LS320": ".rs", "LS323": ".php", "LS324": ".py"}[rule]
+        runs = next((p for p in started if language in coverage.fetching.get(p, ())), None)
+        if runs is None:
+            continue
+        key = (source.path, rule, printable(command) if rule == "LS323" else "")
+        at = reported.get(key)
+        if at is None and rule == "LS323":
+            reported[key] = at = len(findings)
+            findings.append(triggers.composer_finding(source, event, command, "low"))
+        if at is not None and findings[at].severity != "high":
+            item = findings[at]
+            findings[at] = dataclasses.replace(item, severity="high", title=item.title + " and starts code that fetches or decodes",
+                                               evidence=printable("%s (%s)" % (item.evidence, runs)))
+            reported[key] = at
+
+
 def _analyze(source: Source, findings: List[Finding], coverage: Coverage) -> None:
+    found = triggers.languages(source)
+    if found:
+        coverage.fetching.setdefault(source.path, set()).update(found)
     try:
         findings.extend(list(analyze(source)))
     except Exception as error:  # one hostile file must not end the whole investigation
@@ -93,6 +158,8 @@ def investigate(target: str, online: bool = False, get=registry.fetch, send=osv.
         wanted, locked = plan.decide(coverage)
         findings.extend(registry.check(wanted, coverage, get, locked=locked))
         findings.extend(osv.check(locked, coverage, send))
+        for ecosystem, pinned in sorted(plan.others(coverage).items()):
+            findings.extend(osv.check(pinned, coverage, send, ecosystem))
     # A file read in two encodings must not report the same thing twice.
     return list(dict.fromkeys(findings)), coverage
 
@@ -113,7 +180,7 @@ def referenced(target: str, fs=DISK, also: Iterable[str] = ()) -> List[str]:
 
     for source, instructs in sources():
         for path in follow.references(source):
-            wanted.extend(path + ending for ending in follow.RESOLUTIONS)
+            wanted.extend(path + ending for ending in follow.resolutions(source.path))
         if instructs:
             wanted.extend(p for places in follow.mentions(source) for p in places)
     return wanted
@@ -131,7 +198,7 @@ def online_plan(target: str):
 def _follow(target, triggered, analyzed, findings, coverage, fs=DISK) -> None:
     """Read what triggers start, even in skipped folders; say so when that is impossible."""
     for path, origin in sorted(triggered.items()):
-        candidates = [path + ending for ending in follow.RESOLUTIONS]
+        candidates = [path + ending for ending in follow.resolutions(origin)]
         if any(c in analyzed for c in candidates):
             continue
         sources: List[Source] = []

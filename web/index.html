@@ -73,8 +73,8 @@
               <label class="option">
                 <input id="online" class="switch" type="checkbox">
                 <span class="option-text">
-                  <span class="option-title">Also check npm packages online <span class="state" aria-hidden="true"></span></span>
-                  <span>Sends package names and versions to registry.npmjs.org and api.osv.dev. Leave it off for private projects.</span>
+                  <span class="option-title">Also check dependencies online <span class="state" aria-hidden="true"></span></span>
+                  <span>Sends npm package names to registry.npmjs.org, and locked npm, Python, Rust and Go versions to api.osv.dev. Leave it off for private projects.</span>
                 </span>
               </label>
             </div>
@@ -209,7 +209,7 @@
       <h2>What it catches before your machine does</h2>
       <p class="intro">Every finding names a file. The report also says what was not analyzed.</p>
       <div class="mosaic">
-        <article class="cell teal"><h4>Code that starts itself</h4><p>Install scripts, editor tasks, git hooks, build configs and agent hooks.</p><code>"runOn": "folderOpen"</code></article>
+        <article class="cell teal"><h4>Code that starts itself</h4><p>Install scripts, editor tasks, git hooks, workflows, build hooks and agent hooks.</p><code>"runOn": "folderOpen"</code></article>
         <article class="cell"><h4>Loaders and data theft</h4><p>Fetched content that gets executed, key stores being read, persistence.</p><code>.then(eval)</code></article>
         <article class="cell sky"><h4>Things your editor hides</h4><p>Invisible and look alike characters, code pushed off screen, macros in documents, files tucked into pictures.</p><code>U+202E U+200B</code></article>
         <article class="cell mint"><h4>Dependency tricks</h4><p>Redirected sources in npm, Python, Cargo and Java projects, and packages missing from the registry.</p><code>"resolved": "http://…"</code></article>
@@ -232,9 +232,9 @@
       <p class="intro">The scanner is Python running in this tab, and nothing in your selection is executed. The page itself loads Python and fonts from cdn.jsdelivr.net, plus the Anthropic SDK if you ask for an explanation.</p>
       <dl class="ledger">
         <div><dt>Scan</dt><dd>Nothing from your files</dd><dd class="to ok">Nowhere</dd></div>
-        <div><dt>Tick online checks</dt><dd>Package names and locked versions</dd><dd class="to">registry.npmjs.org, api.osv.dev</dd></div>
+        <div><dt>Tick online checks</dt><dd>npm package names, and locked npm, Python, Rust and Go packages with versions</dd><dd class="to">registry.npmjs.org, api.osv.dev</dd></div>
         <div><dt>Check a package by name</dt><dd>The package name, version and its dependency names</dd><dd class="to">registry.npmjs.org or pypi.org, api.osv.dev</dd></div>
-        <div><dt>Check a GitHub link</dt><dd>The repository name, then its dependency names and versions</dd><dd class="to">api.github.com, raw.githubusercontent.com, registry.npmjs.org, api.osv.dev</dd></div>
+        <div><dt>Check a GitHub link</dt><dd>The repository name, then its npm dependency names and its locked npm, Python, Rust and Go versions</dd><dd class="to">api.github.com, raw.githubusercontent.com, registry.npmjs.org, api.osv.dev</dd></div>
         <div><dt>Ask Claude to explain</dt><dd>Findings with masked quotes, using your key</dd><dd class="to">api.anthropic.com</dd></div>
         <div><dt>Ask Claude to verify</dt><dd>The same, plus masked lines around serious findings, the declaration of a package loaded there, and parts of connected files if you also allow that</dd><dd class="to">api.anthropic.com</dd></div>
       </dl>
@@ -278,7 +278,7 @@
       <details><summary>Does a clean result mean it is safe?</summary><p>No. Pattern matching can be evaded and nothing is observed at runtime. Run untrusted code only in a disposable sandbox with no credentials.</p></details>
       <details><summary>Are my files uploaded?</summary><p>No. The scan happens in this tab. Only the options listed under privacy send anything out, and only when you choose them.</p></details>
       <details><summary>What about PDFs, Office files and pictures?</summary><p>Their structure is read: scripts, macros, remote templates, attached files and anything tucked after a picture. Nothing is rendered or run, and data hidden in pixels is not detected.</p></details>
-      <details><summary>What is not analyzed?</summary><p>Binaries, picture pixels and the contents of dependencies. Online checks of a project cover npm only.</p></details>
+      <details><summary>What is not analyzed?</summary><p>Binaries, picture pixels and the contents of dependencies. Online checks of a project look up npm packages, and locked Python, Rust and Go versions.</p></details>
       <details><summary>Why would I need an API key?</summary><p>Only for the optional second opinion from Claude. The scan and the verdict never need one.</p></details>
       <details><summary>How big can a selection be?</summary><p>Up to 150 MB in the browser. Use the command line for larger targets.</p></details>
       <details><summary>Where are the rules?</summary><p>Each one is documented in the <a href="https://github.com/jantursky/le-sus/blob/main/skills/le-sus/references/rules.md">rules reference</a>.</p></details>

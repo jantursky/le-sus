@@ -10,7 +10,7 @@ An [Agent Skill](https://agentskills.io/) that investigates a repository, folder
 
 It looks for:
 
-- code that runs by itself: install scripts, editor tasks, git hooks, build configs, agent hooks;
+- code that runs by itself: install scripts, editor tasks, git hooks, build configs, agent hooks, GitHub Actions risks and the build hooks of Rust, Go, Ruby, PHP and Python projects;
 - hidden content: reordering and invisible characters, code pushed off screen;
 - obfuscation and download-and-run commands;
 - loaders that execute fetched content, data theft and persistence;
@@ -102,7 +102,9 @@ No git and no clone. The commit's own file list is read and each file downloaded
 
 ### Online checks for a project
 
-`--online` sends the names of declared npm packages to the public registry, and names with locked versions to [OSV](https://osv.dev/).
+`--online` sends the names of declared npm packages to the public registry, and names with locked versions to [OSV](https://osv.dev/): from npm lockfiles, and from `requirements*.txt` (`==` pins), `poetry.lock`, `uv.lock`, `Cargo.lock` and `go.sum`.
+
+Names that look private stay on your machine and leave the result incomplete: entries from another registry, from git or from a folder, Python names when the project names another index, and Go modules of the same publisher as the project or replaced in `go.mod`, or all of them when it sets `GOPRIVATE`, `GOPROXY` and the like. When a file that could hold such a setting was not read, only pins that state the public index are sent. A private package that nothing in the project marks as such can still be named. This matters most for `go.sum` and `requirements.txt`, which do not say where an entry came from.
 
 | Exit code | Verdict |
 | --- | --- |
@@ -151,7 +153,7 @@ python3 web/build.py --serve
 
 ## What it cannot do
 
-This is an early version of static triage. Pattern matching can be evaded: loaders, data theft and persistence are matched within one file, and online checks cover npm only. Also, runtime behavior is not observed and binaries are not analyzed. Documents are not rendered, so text drawn with embedded fonts is missed, compiled macro code is not compared with its source, and data hidden in the pixels of a picture is not detected. A clean report does not mean a target is safe. For untrusted code you have to run, use a disposable sandbox with no credentials.
+This is an early version of static triage. Pattern matching can be evaded: loaders, data theft and persistence are matched within one file, and online checks of a project look up reported versions only for npm, Python, Rust and Go. Also, runtime behavior is not observed and binaries are not analyzed. Documents are not rendered, so text drawn with embedded fonts is missed, compiled macro code is not compared with its source, and data hidden in the pixels of a picture is not detected. A clean report does not mean a target is safe. For untrusted code you have to run, use a disposable sandbox with no credentials.
 
 ## Prior art
 

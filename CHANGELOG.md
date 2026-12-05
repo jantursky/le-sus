@@ -4,6 +4,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-05
+
+### Added
+
+- GitHub Actions rules: outsider text expanded in a shell step (LS317), third party actions not pinned to a commit (LS318), `permissions: write-all` (LS319).
+- Build hooks of other ecosystems: Rust build scripts (LS320), `go generate` commands (LS321), Ruby `extconf.rb` (LS322), Composer install scripts (LS323), Python build backends shipped in the project (LS324), and `go.mod` replacements (LS408).
+- With `--online`, versions pinned by `requirements*.txt`, `poetry.lock`, `uv.lock`, `Cargo.lock` and `go.sum` are checked against OSV. Names that look private are not sent: those of another index or of a folder, those replaced in `go.mod`, and, when a settings file was left unread, all that do not state the public index.
+
+### Changed
+
+- Rust and Go sources count as code for the rules about hidden and encoded content. Verdicts of some projects change.
+
 ## [1.5.0] - 2026-12-05
 
 ### Added
