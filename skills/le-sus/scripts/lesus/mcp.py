@@ -4,6 +4,7 @@ Speaks both the handshake-based protocol and the stateless one that replaced it 
 """
 import json
 import os
+import sys
 from typing import IO, Optional
 
 from . import __version__, github, package, report
@@ -180,6 +181,11 @@ def handle(line: bytes) -> Optional[dict]:
     except Exception as error:  # the server outlives any single request
         reply["error"] = {"code": -32603, "message": "Internal error (%s)" % printable(type(error).__name__)}
     return reply
+
+
+def main() -> int:
+    serve(sys.stdin.buffer, sys.stdout.buffer)
+    return 0
 
 
 def serve(source: IO[bytes], sink: IO[bytes]) -> None:

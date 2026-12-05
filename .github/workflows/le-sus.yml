@@ -1,0 +1,26 @@
+name: Le Sus
+
+# This repository scans its own skill with the action it offers. Tests and the guard hold samples
+# that are meant to be reported, so only the skill is scanned.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./
+        with:
+          path: skills
+          fail-on: high
+          # A pull request from a fork gets no permission to upload.
+          upload-sarif: ${{ github.event.pull_request.head.repo.fork != true }}

@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The release workflow runs these tests before it publishes anything.
+  workflow_call:
 
 permissions:
   contents: read
@@ -23,6 +25,27 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m unittest discover -s tests -b
+
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.9"
+      # Build tools are only ever used here and in the release; the scanner needs none.
+      - run: python -m pip install build==1.4.0
+      - run: python -m build
+      - shell: bash
+        run: |
+          python -m venv installed
+          bin=installed/bin; [ -d "$bin" ] || bin=installed/Scripts
+          "$bin/python" -m pip install --no-deps dist/*.whl
+          python .github/smoke.py "$bin"
 
   browser:
     runs-on: ubuntu-24.04

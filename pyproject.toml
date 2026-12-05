@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "le-sus"
+dynamic = ["version"]
+description = "Investigate untrusted code, packages and files without running or installing anything."
+readme = "PYPI.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Jan Tursky" }]
+requires-python = ">=3.9"
+dependencies = []
+keywords = ["security", "audit", "malware", "supply-chain", "mcp"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Security",
+]
+
+[project.urls]
+Homepage = "https://github.com/jantursky/le-sus"
+Changelog = "https://github.com/jantursky/le-sus/blob/main/CHANGELOG.md"
+Demo = "https://le-sus.vercel.app"
+
+[project.scripts]
+le-sus = "lesus.entry:scan"
+le-sus-mcp = "lesus.entry:mcp"
+
+# The package is the one the skill and the plugin run; there is no second copy of the sources.
+[tool.setuptools.packages.find]
+where = ["skills/le-sus/scripts"]
+include = ["lesus", "lesus.*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "lesus.__version__" }

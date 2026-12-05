@@ -1,0 +1,19 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.jantursky/le-sus",
+  "title": "Le Sus",
+  "description": "Investigate untrusted code, packages and files without running or installing anything.",
+  "version": "1.8.0",
+  "repository": { "url": "https://github.com/jantursky/le-sus", "source": "github" },
+  "websiteUrl": "https://le-sus.vercel.app",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "le-sus",
+      "version": "1.8.0",
+      "runtimeHint": "uvx",
+      "packageArguments": [{ "type": "positional", "value": "--mcp" }],
+      "transport": { "type": "stdio" }
+    }
+  ]
+}

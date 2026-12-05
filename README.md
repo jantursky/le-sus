@@ -23,7 +23,25 @@ Every finding names a file, and the report states what was not analyzed.
 
 ## Install
 
-Clone the repository and copy `skills/le-sus` into your agent's skills directory, for example:
+### From PyPI
+
+```sh
+uvx le-sus path/to/target
+pipx run le-sus npm:left-pad
+pipx install le-sus
+```
+
+Installed this way, `le-sus` is the scanner of `le_sus.py` with the same options and exit codes, and `le-sus-mcp` or `le-sus --mcp` is the MCP server. The commands import nothing from the folder you run them in. `python3 -I` gives one guarantee more: if your `PYTHONPATH` names that folder, a planted `lesus` package there runs instead of the installed one, so unset it or run from elsewhere.
+
+### As a skill
+
+With a skill installer such as [`skills`](https://github.com/vercel-labs/skills):
+
+```sh
+npx skills add jantursky/le-sus --skill le-sus
+```
+
+Or by hand: clone the repository and copy `skills/le-sus` into your agent's skills directory, for example:
 
 ```sh
 git clone https://github.com/jantursky/le-sus.git
@@ -74,7 +92,13 @@ Limits, so do not rely on it alone:
 
 ### MCP server
 
-`le_sus_mcp.py` is a local stdio server with one read-only tool, `investigate`. Use the absolute path of your clone.
+`le_sus_mcp.py` is a local stdio server with one read-only tool, `investigate`. It is listed in the [MCP registry](https://registry.modelcontextprotocol.io/) as `io.github.jantursky/le-sus`, which starts it with `uvx le-sus --mcp`. Claude Code takes the same command:
+
+```sh
+claude mcp add le-sus -- uvx le-sus --mcp
+```
+
+To run it from a clone instead, use the absolute path.
 
 Claude Desktop, in `claude_desktop_config.json` (Settings > Developer > Edit Config):
 
@@ -156,6 +180,24 @@ Lists the skills, plugins, extensions, commands, agents, hooks, instruction file
 `--snapshot` saves names, places and digests to a new file, and `--since` says what was added, changed or removed. The digest covers the files of an item, also those no rule reads, except `__pycache__` and `.DS_Store`, which merely running or browsing rewrites. An item with a linked folder inside, or too large to hash, is listed as not compared in full. Keep the snapshot where an agent cannot rewrite it, and expect your own installed tools to produce findings: a plugin that runs hooks is reported because it runs hooks.
 
 ### In a pipeline
+
+As a GitHub Action, which reports to code scanning and fails the job at the threshold you pick:
+
+```yaml
+permissions:
+  contents: read
+  security-events: write
+steps:
+  - uses: actions/checkout@v7
+  - uses: jantursky/le-sus@v1.9.0
+    with:
+      path: "."
+      fail-on: high
+```
+
+`upload-sarif: "false"` skips the upload and needs no `security-events` permission; pull requests from forks get none. A job with an incomplete scan fails too. The scanner comes from the tag you name, never from the checkout, and nothing in the scanned path is installed or run.
+
+Without the action:
 
 ```sh
 python3 -I skills/le-sus/scripts/le_sus.py . --format sarif --output le-sus.sarif --fail-on high

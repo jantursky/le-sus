@@ -8,3 +8,11 @@ python3 -m unittest discover -s tests -b
 - Every rule needs a test and a row in `skills/le-sus/references/rules.md`.
 - Add misses and false alarms to `tests/corpus.py`.
 - Build samples at run time and keep them harmless. No real malware, tokens or victim data.
+
+## Releasing
+
+1. Set the new version in `lesus/__init__.py`, both `plugin.json` files, `SKILL.md`, `server.json` and the action example in the README, and give it a section in `CHANGELOG.md`. `python3 .github/release.py check v1.2.3` says what still disagrees.
+2. Optionally start the Release workflow by hand: it publishes a release candidate to TestPyPI and nothing else.
+3. Push the tag. The workflow runs the tests, publishes to PyPI, creates the GitHub release from the changelog and updates the MCP registry.
+
+Once, before the first release, the owner adds a trusted publisher on PyPI and on TestPyPI (project `le-sus`, owner `jantursky`, repository `le-sus`, workflow `release.yml`, environment `pypi` and `testpypi`) and creates the two environments in the repository settings.

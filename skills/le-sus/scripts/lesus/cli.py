@@ -347,7 +347,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--baseline", help="set aside the findings listed in this file, as long as their files are unchanged; it must lie outside the target")
     parser.add_argument("--write-baseline", help="write the findings of this scan to this new file outside the target")
     parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument("--mcp", action="store_true", help="serve the MCP protocol on stdin and stdout; takes nothing else")
     args = parser.parse_args(argv)
+    if args.mcp:
+        if len(sys.argv[1:] if argv is None else argv) != 1:
+            parser.error("--mcp takes nothing else")
+        from . import mcp  # imports this module, so only here
+
+        return mcp.main()
     if args.installed:
         return _installed(parser, args)
     if args.home is not None or args.snapshot is not None or args.since is not None:

@@ -1,0 +1,52 @@
+name: Le Sus
+description: Investigate code without running or installing anything, and report to code scanning.
+author: Jan Tursky
+branding:
+  icon: search
+  color: orange
+
+inputs:
+  path:
+    description: Folder, file or archive to scan, relative to the workspace.
+    default: "."
+  fail-on:
+    description: Lowest severity that fails the job (high, medium, low or info). An incomplete scan always fails.
+    default: high
+  upload-sarif:
+    description: Upload the report to code scanning. Needs the permission security-events write.
+    default: "true"
+
+outputs:
+  sarif:
+    description: Path of the SARIF report.
+    value: ${{ steps.scan.outputs.sarif }}
+  exit-code:
+    description: 0 passed, 1 needs review, 2 high-risk indicators, 3 incomplete, 64 wrong input.
+    value: ${{ steps.scan.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - id: scan
+      shell: bash
+      env:
+        LE_SUS_PATH: ${{ inputs.path }}
+        LE_SUS_FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        python=python3
+        "$python" -c "" 2>/dev/null || python=python
+        "$python" -I "$GITHUB_ACTION_PATH/action/run.py"
+    - if: ${{ !cancelled() && inputs.upload-sarif == 'true' && steps.scan.outputs.sarif != '' }}
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      with:
+        sarif_file: ${{ steps.scan.outputs.sarif }}
+        category: le-sus
+    - if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        CODE: ${{ steps.scan.outputs.exit-code }}
+      run: |
+        if [ "$CODE" != "0" ]; then
+          echo "::error::Le Sus: exit code ${CODE:-unknown} (1 needs review, 2 high-risk indicators, 3 incomplete, 64 wrong input)"
+          exit 1
+        fi
