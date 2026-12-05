@@ -30,6 +30,29 @@ export function smoothDetails() {
   });
 }
 
+// Tabs that each show one panel. The arrow keys move between them.
+export function tabList(list) {
+  const tabs = [...list.querySelectorAll('[role="tab"]')];
+  const pick = (chosen) => {
+    for (const tab of tabs) {
+      const mine = tab === chosen;
+      tab.setAttribute("aria-selected", String(mine));
+      tab.tabIndex = mine ? 0 : -1;
+      document.getElementById(tab.dataset.panel).hidden = !mine;
+    }
+  };
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => pick(tab));
+    tab.addEventListener("keydown", (event) => {
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      if (!step) return;
+      const next = tabs[(index + step + tabs.length) % tabs.length];
+      next.focus();
+      pick(next);
+    });
+  });
+}
+
 export function copyButtons() {
   for (const button of document.querySelectorAll(".copy")) {
     const source = document.getElementById(button.dataset.copy);

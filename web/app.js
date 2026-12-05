@@ -2,7 +2,7 @@
 import { appendix, assessed, explain, inquiry, payload, verify } from "./explain.js";
 import { backdrop, hold } from "./field.js";
 import { SKIPPED } from "./limits.js";
-import { copyButtons, motionSwitch, smoothDetails, stickyHeader, themeSwitch, waiting } from "./motion.js";
+import { copyButtons, motionSwitch, smoothDetails, stickyHeader, tabList, themeSwitch, waiting } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 const drop = $("drop");
@@ -62,10 +62,12 @@ const NARROW = matchMedia("(max-width: 900px)");
 const chosen = { family: null, path: null, severity: null };
 const only = (filter) => Object.assign(chosen, { family: null, path: null, severity: null }, filter);
 const FRESH = "new";
-backdrop($("story"));
 smoothDetails();
 copyButtons();
 themeSwitch($("theme"));
+tabList($("install-tabs"));
+// The answer may have been closed since the page came.
+$("what-sent").addEventListener("click", () => ($("privacy").open = true));
 let paused = false;
 motionSwitch($("motion"), (on) => {
   paused = on;
@@ -815,7 +817,6 @@ $("again").addEventListener("click", () => {
   pickTab("tab-files");
   $("choose-file").focus({ preventScroll: true });
 });
-$("top-choose").addEventListener("click", () => $("file").click());
 
 // Sections below the fold rise into place as they arrive.
 if (!STILL) {
@@ -825,23 +826,11 @@ if (!STILL) {
       arrive.unobserve(entry.target);
     }
   }, { rootMargin: "0px 0px -10% 0px" });
-  for (const node of document.querySelectorAll(".block > h2, .intro, .mosaic, .ledger > div, .install, .faq details, footer .wrap, .route li")) {
+  for (const node of document.querySelectorAll(".block h2, .intro, .mosaic, .installs, .faq details, footer .wrap")) {
     node.classList.add("rise");
     arrive.observe(node);
   }
 }
-
-// Words of the tagline light up one by one as they pass the lower part of the screen.
-const tagline = $("tagline");
-const ACCENTS = { "runs.": "chip", first: "stroke", "reviewer.": "stroke" };
-tagline.replaceChildren(...[...tagline.childNodes].flatMap((node) => node.nodeName === "BR" ? [node] : node.textContent.trim().split(/\s+/).flatMap((word) => [element("span", ACCENTS[word] ?? "", word), " "])));
-const reveal = new IntersectionObserver((entries) => {
-  entries.filter((entry) => entry.isIntersecting).forEach((entry, index) => {
-    setTimeout(() => entry.target.classList.add("lit"), index * 180);
-    reveal.unobserve(entry.target);
-  });
-}, { rootMargin: "0px 0px -20% 0px" });
-for (const word of tagline.querySelectorAll("span")) reveal.observe(word);
 
 for (const [button, input] of [["choose-file", "file"], ["choose-folder", "folder"]]) {
   $(button).addEventListener("click", () => $(input).click());

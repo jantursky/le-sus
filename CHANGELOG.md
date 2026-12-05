@@ -4,6 +4,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-05
+
+### Changed
+
+- The web demo's landing page says less: one line under the headline, a plain drop zone with the online check below it, titles and samples under What it catches, install commands in tabs, and four questions, one of which holds what leaves the browser.
+
 ## [1.9.0] - 2026-12-05
 
 ### Added

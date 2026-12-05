@@ -6,7 +6,7 @@ const FLAGS = ["eval", "exec", "atob", "base64", "| sh", "postinstall", "Functio
 // These are shown in red, the rest of the flags in orange.
 const ALARMS = new Set(["eval", "exec", "rm -rf", "red flag", "warning", "| sh", "_0x4f2a"]);
 // Nothing is written over text or controls.
-const CLEAR = ".links, .brand, .statement h1, .statement p, .drop, .stage, .proof, .entity, .verdict, .tagline p, .route";
+const CLEAR = ".links, .brand, .statement h1, .statement p, .drop, .stage, .under, .entity, .verdict";
 const any = (list) => list[Math.floor(Math.random() * list.length)];
 const STILL = matchMedia("(prefers-reduced-motion: reduce)").matches;
 // Every backdrop on the page stops and starts together.
