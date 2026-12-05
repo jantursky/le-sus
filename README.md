@@ -6,6 +6,8 @@
 
 **[Try it in your browser](https://le-sus.vercel.app)**. Your files are not uploaded.
 
+[![Le Sus MCP server](https://glama.ai/mcp/servers/jantursky/le-sus/badges/score.svg)](https://glama.ai/mcp/servers/jantursky/le-sus)
+
 An [Agent Skill](https://agentskills.io/) that investigates a repository, folder, file or zip/tar archive (Python wheels and eggs included) before you trust it. Nothing in the target is run, installed or extracted.
 
 It looks for:
