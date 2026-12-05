@@ -4,6 +4,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-05
+
+### Added
+
+- `--installed`: an inventory of the skills, plugins, hooks and MCP servers installed for coding agents of the current user, judged with the same rules, with credentials in configurations masked. `--snapshot` and `--since` say what was added, changed or removed.
+- Optional `le-sus-guard` plugin: a Claude Code hook that asks before a clone or install with high findings, an incomplete check or nothing checked. It sends names to the registry, GitHub and OSV, except those that look private.
+
+### Changed
+
+- Hooks and MCP servers that a plugin or marketplace manifest declares are reported as LS503 and LS504, as those in files of their own are.
+- More forms of credentials in MCP server arguments, headers and addresses are masked.
+
 ## [1.7.0] - 2026-12-05
 
 ### Added

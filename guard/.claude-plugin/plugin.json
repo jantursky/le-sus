@@ -1,0 +1,10 @@
+{
+  "name": "le-sus-guard",
+  "version": "1.8.0",
+  "description": "Asks before Claude Code clones or installs something Le Sus finds serious or cannot check. Checking a package, link or plugin contacts the registry, GitHub and OSV with its name.",
+  "author": { "name": "Jan Tursky" },
+  "homepage": "https://github.com/jantursky/le-sus#install-guard",
+  "repository": "https://github.com/jantursky/le-sus",
+  "license": "MIT",
+  "keywords": ["security", "hooks", "supply-chain"]
+}

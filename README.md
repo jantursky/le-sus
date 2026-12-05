@@ -43,6 +43,35 @@ claude plugin marketplace add jantursky/le-sus
 claude plugin install le-sus@le-sus
 ```
 
+### Install guard
+
+An optional second plugin with a hook that looks at what Claude Code is about to clone or install. Installing Le Sus alone adds no hook.
+
+**What it sends.** Checking a named package or a link contacts the npm registry or PyPI, GitHub, and OSV with that name, anonymously, and for an npm package also looks up its dependency names in the registry. Names that look private are not sent: those of a registry, scope or index that your npm, Yarn, pnpm, Bun, pip or uv settings or environment point elsewhere, the names of the project you are in and of its workspace packages. Archive files are never taken for names. A private name that nothing on your machine marks as such is sent.
+
+```sh
+claude plugin marketplace add jantursky/le-sus
+claude plugin install le-sus-guard@le-sus
+```
+
+To remove it: `claude plugin uninstall le-sus-guard@le-sus`. It needs `python3` on your `PATH`.
+
+| Command | What is looked at |
+| --- | --- |
+| `git clone` of a github.com repository | its files, as above, without cloning |
+| `npm`, `pnpm` or `yarn` `add`/`install <name>` | the published package, without installing |
+| `pip install <name>`, also `python -m pip` | the published package |
+| `claude plugin install <name>` | the plugin in the local copy of its marketplace, or its repository or package. Installing refreshes a marketplace that comes from a repository or address, so for those you are always asked and told that only the local copy was seen |
+
+Claude Code then asks you, with the verdict, rule IDs, titles and file paths, when a finding is high, when the check is incomplete, and when something could not be checked: another host, a path, file, address or version range, options that may change the source, variables set for the command, or a command that fetches as one of a chain. Otherwise the guard says nothing and your usual permission rules apply. It never denies, and never runs the command.
+
+Limits, so do not rely on it alone:
+
+- It reads the command, not what the command leads to. Scripts, aliases, other commands (`npx`, `gh repo clone`, `uv`, `bun`, `claude plugin marketplace add`, `curl | sh`, MCP tools and others), unusual shell syntax and `npm install` without names pass unnoticed.
+- A quiet check covers the published files, not what the dependencies contain, and the later install may fetch another version than the one looked at.
+- A check has 90 seconds; after that you are asked and told nothing was checked. If the hook cannot start at all, for example without `python3`, Claude Code runs the command without asking.
+- The scanner is shared with the main plugin through a symbolic link, which a checkout on Windows may not keep. There the guard asks about every command it recognizes and says it was not checked.
+
 ### MCP server
 
 `le_sus_mcp.py` is a local stdio server with one read-only tool, `investigate`. Use the absolute path of your clone.
@@ -113,6 +142,18 @@ Names that look private stay on your machine and leave the result incomplete: en
 | 2 | High-risk indicators |
 | 3 | Incomplete |
 | 64 | Usage error |
+
+### What your agents already have
+
+```sh
+python3 -I skills/le-sus/scripts/le_sus.py --installed
+python3 -I skills/le-sus/scripts/le_sus.py --installed --snapshot ~/le-sus-installed.json
+python3 -I skills/le-sus/scripts/le_sus.py --installed --since ~/le-sus-installed.json
+```
+
+Lists the skills, plugins, extensions, commands, agents, hooks, instruction files, settings and MCP servers installed for the current user of Claude Code, Codex, Cursor, Gemini CLI and Claude Desktop, and judges them with the same rules. It only reads: nothing is run or sent. In configurations, values of environments and headers, arguments that look like credentials and the paths of endpoint addresses are masked before any rule sees them; read the report before you pass it on, as a secret written in an unusual way can remain. Project folders are not visited; scan those as targets. `CLAUDE_CONFIG_DIR` is honored, and `--home` looks below another folder.
+
+`--snapshot` saves names, places and digests to a new file, and `--since` says what was added, changed or removed. The digest covers the files of an item, also those no rule reads, except `__pycache__` and `.DS_Store`, which merely running or browsing rewrites. An item with a linked folder inside, or too large to hash, is listed as not compared in full. Keep the snapshot where an agent cannot rewrite it, and expect your own installed tools to produce findings: a plugin that runs hooks is reported because it runs hooks.
 
 ### In a pipeline
 

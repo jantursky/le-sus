@@ -1,3 +1,3 @@
 """Static investigation of untrusted files. Nothing in a target is ever executed."""
 
-__version__ = "1.7.0"
+__version__ = "1.8.0"

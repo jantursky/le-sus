@@ -4,7 +4,7 @@ description: Investigate an untrusted repository, folder, file, PDF, Office docu
 license: MIT
 compatibility: Needs Python 3.9 or newer, standard library only. Network access is optional.
 metadata:
-  version: "1.7.0"
+  version: "1.8.0"
 ---
 
 # Le Sus
@@ -40,6 +40,8 @@ Add `--online` to check dependencies. It sends npm package names to `registry.np
 To judge a published package before it is installed, pass `npm:name[@version]` or `pypi:name[==version]` as the target. It downloads the archives from the registry without installing them, compares with the release before (`--against <version>`), and contacts the registry and OSV with the name, so ask first if the name could be private. Never fetch the package with a package manager instead. Through the MCP tool a package target needs `online` set to true.
 
 To judge a public GitHub repository before it is cloned, pass `https://github.com/owner/repository` (also `/tree/<ref>` or `/commit/<sha>`) or `github:owner/repository@ref`. It contacts GitHub anonymously; add `--online` to also check its dependencies. Do not clone it to scan it. Through the MCP tool a link needs `online` set to true.
+
+To review what coding agents of this user already have installed, use `--installed` instead of a target (`--snapshot <new file>` saves digests, `--since <file>` says what changed). It reads agent folders only; run it when the user asks for it.
 
 Exit codes: `0` no known indicators, `1` needs review, `2` high-risk indicators, `3` incomplete, `64` usage error.
 

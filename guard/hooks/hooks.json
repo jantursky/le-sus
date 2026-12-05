@@ -1,0 +1,11 @@
+{
+  "description": "Looks at clone and install commands before they run.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\"", "timeout": 120 }]
+      }
+    ]
+  }
+}

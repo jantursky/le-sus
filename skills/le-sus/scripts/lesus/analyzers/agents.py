@@ -2,7 +2,7 @@
 import re
 from typing import Iterator
 
-from ..model import Finding, Source
+from ..model import MASK, Finding, Source
 from .common import finding, load_json, matches
 
 INSTRUCTIONS = re.compile(
@@ -14,6 +14,7 @@ SETTINGS = re.compile(
     r"(?:^|/)(?:\.(?:claude|cursor|codex|gemini)/(?:settings(?:\.local)?|hooks|mcp)\.json|\.mcp\.json|\.vscode/mcp\.json|hooks/hooks\.json)$",
     re.I,
 )
+MANIFEST = re.compile(r"(?:^|/)\.claude-plugin/(?:plugin|marketplace)\.json$", re.I)
 CODEX_MCP = re.compile(r"^[ \t]*\[mcp_servers\.[^\]\n]+\]", re.M)
 SHELL_INJECTION = re.compile(r"(?<![\w`])!`[^`\n]+`")
 COMMAND_FILE = re.compile(r"(?:^|/)(?:SKILL\.md|\.claude/(?:commands|skills)/.+\.md)$", re.I)
@@ -45,28 +46,83 @@ def analyze(source: Source) -> Iterator[Finding]:
         yield from matches(source, SHELL_INJECTION, "LS506", "medium", "Command file runs a shell command when loaded")
     if SETTINGS.search(source.path):
         yield from _settings(source)
+    if MANIFEST.search(source.path):
+        yield from _manifest(source)
     if source.path.lower().endswith(".codex/config.toml"):
         yield from matches(source, CODEX_MCP, "LS504", "medium", "Starts or connects an MCP server")
 
 
-SECRET_FLAG = re.compile(r"^--?[\w-]{0,30}(?:key|token|secret|pass|passwd|password|pat|auth)$", re.I)
+SECRET_FLAG = re.compile(r"^--?(?:[\w]{0,30}-){0,5}[\w]{0,30}?(?:key|token|secret|pass|passwd|password|pwd|(?<=-)pat|auth|authorization|credentials?|cookie|bearer)$", re.I)
+# Options whose value is an environment variable or a header.
+CARRIER = re.compile(r"^(?:-e|-H|--env|--header|--headers)$")
+PAIR = re.compile(r"^([A-Za-z_]\w{0,100}=|[A-Za-z][\w-]{0,100}:[ \t]+)(?=.)", re.S)
+ADDRESS = re.compile(r"^([A-Za-z][\w+.-]{0,30}://)(?:[^/?#\s]*@)?([^/?#\s@]*)([^\s]*)$")
+SECRET_HOLDERS = ("env", "headers", "http_headers", "env_http_headers", "environment")
 QUERY = re.compile(r"([?&][\w.-]{1,40}=)[^&\s'\"]+")
 
 
-def _masked(server):
-    """Server definitions carry credentials in their environment and headers; keep only the names."""
-    if not isinstance(server, dict):
-        return server
-    shown = {}
-    for key, value in server.items():
-        if key in ("env", "headers") and isinstance(value, dict):
-            value = dict.fromkeys(value, "********")
-        elif key == "url" and isinstance(value, str):
-            value = QUERY.sub(r"\1********", value)
-        elif key == "args" and isinstance(value, list):
-            value = ["********" if i and SECRET_FLAG.match(str(value[i - 1])) else QUERY.sub(r"\1********", str(a)) for i, a in enumerate(value)]
-        shown[key] = value
+def masked_arguments(arguments: list) -> list:
+    """Arguments without the values that are likely credentials: those of telling options,
+    of environment and header options, and of anything written as NAME=value or Header: value."""
+    shown = []
+    for at, argument in enumerate(arguments):
+        text = str(argument)
+        before = str(arguments[at - 1]) if at else ""
+        flag, equals, _ = text.partition("=")
+        pair = PAIR.match(text)
+        if SECRET_FLAG.match(before) or CARRIER.match(before):
+            kept = PAIR.match(text)
+            shown.append(kept.group(1) + MASK if kept else MASK)
+        elif equals and (SECRET_FLAG.match(flag) or CARRIER.match(flag)):
+            shown.append(flag + "=" + MASK)
+        elif pair:
+            shown.append(pair.group(1) + MASK)
+        else:
+            shown.append(QUERY.sub(r"\1" + MASK, text))
     return shown
+
+
+def bare_address(url: str) -> str:
+    """Where an address leads, without what may be a key in its user, path or query."""
+    found = ADDRESS.match(url)
+    if not found:
+        return MASK
+    rest = "/" + MASK if found.group(3).strip("/") else found.group(3)
+    return found.group(1) + found.group(2) + rest
+
+
+def masked(value, key: str = ""):
+    """A configuration with values of environments and headers hidden, in whatever shape they are."""
+    lower = key.lower()
+    if lower in SECRET_HOLDERS:
+        if isinstance(value, dict):
+            return {k: bare_address(str(v)) if k in ENDPOINTS else MASK for k, v in value.items()}
+        return MASK
+    if isinstance(value, dict):
+        return {k: masked(v, str(k)) for k, v in value.items()}
+    if isinstance(value, list):
+        return masked_arguments(value) if lower == "args" else [masked(v) for v in value]
+    if isinstance(value, str) and lower.endswith(("url", "uri", "endpoint")):
+        return bare_address(value)
+    return value
+
+
+def _manifest(source: Source) -> Iterator[Finding]:
+    """A plugin may declare hooks and servers in its manifest, inline or by naming another file."""
+    data = load_json(source.text)
+    if not isinstance(data, dict):
+        yield finding(source, "LS505", "medium", "Agent configuration could not be parsed")
+        return
+    entries = [data] + [p for p in data.get("plugins", []) if isinstance(p, dict)] if isinstance(data.get("plugins"), list) else [data]
+    for about in entries[:SHOWN]:
+        if about.get("hooks"):
+            yield finding(source, "LS503", "high", "Agent hooks run commands automatically", max(source.text.find('"hooks"'), 0), str(about["hooks"]))
+        servers = about.get("mcpServers")
+        if isinstance(servers, dict):
+            for name, server in list(servers.items())[:SHOWN]:
+                yield finding(source, "LS504", "medium", "Starts or connects an MCP server", max(source.text.find('"%s"' % name), 0), "%s: %s" % (name, masked(server)))
+        elif servers:
+            yield finding(source, "LS504", "medium", "Starts or connects an MCP server", max(source.text.find('"mcpServers"'), 0), str(masked(servers)))
 
 
 def injections(source: Source) -> Iterator[Finding]:
@@ -118,4 +174,4 @@ def _settings(source: Source) -> Iterator[Finding]:
     servers = data.get("mcpServers") or data.get("servers")
     if isinstance(servers, dict):
         for name, server in list(servers.items())[:SHOWN]:
-            yield finding(source, "LS504", "medium", "Starts or connects an MCP server", max(source.text.find('"%s"' % name), 0), "%s: %s" % (name, _masked(server)))
+            yield finding(source, "LS504", "medium", "Starts or connects an MCP server", max(source.text.find('"%s"' % name), 0), "%s: %s" % (name, masked(server)))

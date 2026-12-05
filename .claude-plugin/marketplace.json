@@ -7,6 +7,11 @@
       "name": "le-sus",
       "source": "./",
       "description": "Investigate an untrusted repository, folder, file or archive without running or installing anything."
+    },
+    {
+      "name": "le-sus-guard",
+      "source": "./guard",
+      "description": "Optional hook: asks before Claude Code clones or installs something serious or unchecked. Sends names to the registry, GitHub and OSV."
     }
   ]
 }

@@ -44,7 +44,7 @@ def _reasons(accepted) -> List[str]:
 
 def to_json(
     target: str, findings: List[Finding], coverage: Coverage, package: Optional[dict] = None, repository: Optional[dict] = None,
-    accepted: Optional[list] = None,
+    accepted: Optional[list] = None, inventory: Optional[dict] = None,
 ) -> str:
     clean = [_clean(f) for f in ordered(findings)]
     seen = seen_coverage(coverage)
@@ -60,6 +60,8 @@ def to_json(
         result["package"] = package
     if repository is not None:
         result["repository"] = repository
+    if inventory is not None:
+        result["inventory"] = inventory
     if accepted is not None:
         result["accepted"] = {"count": len(accepted), "findings": [dict(_clean(a.finding), reason=a.reason) for a in accepted]}
     return json.dumps(result, indent=2)
@@ -99,9 +101,26 @@ def _repository(about: dict) -> List[str]:
     return lines + [""]
 
 
+def _inventory(about: dict) -> List[str]:
+    lines = ["## Installed", "", "%d item(s) that coding agents of this user load or run." % len(about["items"]), ""]
+    changes = about.get("changes")
+    if changes is not None:
+        lines += ["### Since the snapshot", ""]
+        for word in ("added", "changed", "removed"):
+            lines += ["- %s: `%s`" % (word.capitalize(), key) for key in changes[word]]
+        if not any(changes.values()):
+            lines.append("- Nothing was added, changed or removed")
+        lines.append("")
+        lines += ["### Items", ""]
+    for item in about["items"]:
+        note = "" if item["digest_complete"] else ", not compared in full"
+        lines.append("- %s `%s`: `%s`, %d finding(s)%s" % (item["kind"], item["name"], item["path"], item["findings"], note))
+    return lines + [""]
+
+
 def to_markdown(
     target: str, findings: List[Finding], coverage: Coverage, package: Optional[dict] = None, repository: Optional[dict] = None,
-    accepted: Optional[list] = None,
+    accepted: Optional[list] = None, inventory: Optional[dict] = None,
 ) -> str:
     lines = [
         "# Le Sus report",
@@ -116,6 +135,8 @@ def to_markdown(
         lines += _package(package)
     if repository is not None:
         lines += _repository(repository)
+    if inventory is not None:
+        lines += _inventory(inventory)
     lines += ["## Findings", ""]
     if not findings:
         if accepted:

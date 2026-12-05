@@ -267,10 +267,77 @@ class _Parser(argparse.ArgumentParser):
         self.exit(64, "%s: error: %s\n" % (self.prog, printable(message, 400)))
 
 
+def _emit(text: str, output: Optional[str]) -> bool:
+    if not output:
+        sys.stdout.buffer.write((text + "\n").encode("utf-8", errors="replace"))
+        return True
+    try:
+        with open(output, "x", encoding="utf-8", errors="replace") as handle:
+            handle.write(text)
+    except OSError as error:
+        print("le-sus: cannot write report to --output %s: %s" % (printable(output, 400), error.strerror), file=sys.stderr)
+        return False
+    return True
+
+
+def _installed(parser, args) -> int:
+    from . import inventory
+
+    for option, given in (("a target", args.target is not None), ("--online", args.online), ("--against", args.against),
+                          ("--baseline", args.baseline is not None), ("--write-baseline", args.write_baseline is not None)):
+        if given:
+            parser.error("--installed does not take %s" % option)
+    if args.home is not None and not os.path.isdir(args.home):
+        parser.error("--home: not a folder")
+    try:
+        ignored = [accept.parse_ignore(value) for value in args.ignore]
+        for option, value in (("--output", args.output), ("--snapshot", args.snapshot), ("--since", args.since)):
+            if value == "":
+                raise accept.BadAcceptance("%s: needs a file name, got an empty value" % option)
+        for option, value in (("--output", args.output), ("--snapshot", args.snapshot)):
+            if value:
+                accept.writable(option, value)
+        if args.output and args.snapshot and accept.same_new_file(args.output, args.snapshot):
+            raise accept.BadAcceptance("--snapshot and --output name the same file")
+        saved = inventory.load(args.since) if args.since else None
+    except (accept.BadAcceptance, inventory.BadSnapshot) as error:
+        print("le-sus: %s" % error, file=sys.stderr)
+        return 64
+    try:
+        with progress.shown(sys.stderr):
+            items, findings, coverage = inventory.collect(args.home or "")
+        accepted = None
+        if ignored:
+            findings, accepted = accept.apply(findings, coverage, ignored, set())
+        about = inventory.summary(items, saved)
+        shown = "installed agent extensions"
+        if args.format == "sarif":
+            text = sarif.to_sarif(shown, findings, coverage, None, None, accepted)
+        else:
+            text = RENDERERS[args.format](shown, findings, coverage, None, None, accepted, about)
+    except Exception as error:
+        print("le-sus: inventory failed, result is INCOMPLETE (%s)" % type(error).__name__, file=sys.stderr)
+        return EXIT_CODES["INCOMPLETE"]
+    if not _emit(text, args.output):
+        return 64
+    if args.snapshot:
+        try:
+            inventory.save(args.snapshot, items)
+        except OSError as error:
+            print("le-sus: cannot write --snapshot %s: %s" % (printable(args.snapshot, 400), error.strerror), file=sys.stderr)
+            return 64
+        print("le-sus: snapshot written with %d item(s)" % len(items), file=sys.stderr)
+    return exit_code(findings, coverage, args.fail_on)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = _Parser(prog="le-sus", description="Investigate a repo, folder, file or archive without running it.")
-    parser.add_argument("target", help="a folder, file or archive (zip, tar, wheel or egg), a published package as npm:name[@version] or pypi:name[==version], "
+    parser.add_argument("target", nargs="?", help="a folder, file or archive (zip, tar, wheel or egg), a published package as npm:name[@version] or pypi:name[==version], "
                         "or a public GitHub repository as https://github.com/owner/repo or github:owner/repo[@ref]")
+    parser.add_argument("--installed", action="store_true", help="instead of a target: the skills, plugins, hooks and MCP servers installed for coding agents of this user; reads only, sends nothing")
+    parser.add_argument("--home", help="with --installed: look below this folder instead of your home folder")
+    parser.add_argument("--snapshot", help="with --installed: save names and digests of what was found to this new file")
+    parser.add_argument("--since", help="with --installed: say what was added, changed or removed since this snapshot")
     parser.add_argument("--against", default="", help="for a package: the earlier version to compare with (default: the release before)")
     parser.add_argument("--online", action="store_true", help="check npm packages against the public registry and OSV (sends names and locked versions)")
     parser.add_argument("--format", choices=tuple(RENDERERS), default="markdown")
@@ -281,6 +348,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--write-baseline", help="write the findings of this scan to this new file outside the target")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
+    if args.installed:
+        return _installed(parser, args)
+    if args.home is not None or args.snapshot is not None or args.since is not None:
+        parser.error("--home, --snapshot and --since are only for --installed")
+    if args.target is None:
+        parser.error("give a target, or --installed")
     named = package.is_package(args.target)
     linked = github.is_repository(args.target)
     if not (named or linked) and not os.path.exists(args.target):
@@ -335,15 +408,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     except Exception as error:  # a crash must never look like a verdict
         print("le-sus: investigation failed, result is INCOMPLETE (%s)" % type(error).__name__, file=sys.stderr)
         return EXIT_CODES["INCOMPLETE"]
-    if args.output:
-        try:
-            with open(args.output, "x", encoding="utf-8") as handle:
-                handle.write(text)
-        except OSError as error:
-            print("le-sus: cannot write report to --output %s: %s" % (printable(args.output, 400), error.strerror), file=sys.stderr)
-            return 64
-    else:
-        sys.stdout.buffer.write((text + "\n").encode("utf-8", errors="replace"))
+    if not _emit(text, args.output):
+        return 64
     if args.write_baseline:
         try:
             held, left = accept.write(args.write_baseline, judged, coverage)
