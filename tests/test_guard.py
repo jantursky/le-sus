@@ -56,7 +56,7 @@ class Recognizer(unittest.TestCase):
             "git clone https://gitlab.com/o/r", "git clone ../folder", "git clone -c core.fsmonitor=x https://github.com/o/r",
             "git clone --upload-pack=x https://github.com/o/r", "git -c a=b clone https://github.com/o/r",
             "npm install ./folder", "npm install https://example.invalid/a.tgz", "npm install o/r", "npm install demo --registry=https://npm.example.invalid/",
-            "pip install -r requirements.txt", "pip install .", "pip install 'demo>=2'", "pip install demo --index-url https://example.invalid/simple",
+            "pip install -r requirements.txt", "pip install .", "pip install 'demo~=2.1'", "pip install demo>=2", "pip install demo --index-url https://example.invalid/simple",
             "npm_config_registry=https://example.invalid/ npm install demo", "sudo npm install -g demo", "bash -c 'git clone https://github.com/o/r'",
         ):
             with self.subTest(command=command):
@@ -66,8 +66,8 @@ class Recognizer(unittest.TestCase):
 
     def test_chained_and_substituted_commands_ask_instead_of_guessing(self):
         for command in (
-            "cd app && npm install demo", "git clone https://github.com/o/r; cd r", "npm install demo | tail -5", "true || pip install demo",
-            "echo $(git clone https://github.com/o/r)", "x=`npm install demo`", "npm install $(cat name)", "echo hi\ngit clone https://github.com/o/r",
+            "cd app && npm install demo", "true || pip install demo", "npm test && npm install demo", "npm install demo && npm install other",
+            "echo $(git clone https://github.com/o/r)", "x=`npm install demo`", "npm install $(cat name)",
             'git clone "https://github.com/o/r',
         ):
             with self.subTest(command=command):
@@ -97,7 +97,7 @@ class Recognizer(unittest.TestCase):
         self.assert_seen("npm install demo # it's needed", ("npm", "demo"))
         self.assert_seen("ls # npm install demo")
         self.assert_seen("git clone https://github.com/o/r#readme", ("unchecked", "git clone"))
-        self.assertTrue(all(w.unchecked for w in guard.recognize("true # a'\nnpm install demo # b'")))
+        self.assert_seen("true # a'\nnpm install demo # b'", ("npm", "demo"))
 
     def test_ordinary_commands_pass(self):
         for command in (
@@ -106,6 +106,192 @@ class Recognizer(unittest.TestCase):
             "git log --grep clone", "npm view demo", "npm -w app run build", "yarn test add", "pip --version", "git add .",
         ):
             self.assert_seen(command)
+
+
+class Chains(Case):
+    def setUp(self):
+        super().setUp()
+        os.makedirs(os.path.join(self.root, "app", "sub dir"))
+
+    def found(self, command, environment=None):
+        return guard.recognize(command, self.root, os.path.join(self.root, "app"), environment or {})
+
+    def test_harmless_steps_before_a_fetch(self):
+        app = os.path.join(self.root, "app")
+        for command, folder in (
+            ("cd app && npm install demo", app), ("cd app; npm install demo", app), ("cd 'app/sub dir' && npm install demo", os.path.join(app, "sub dir")),
+            ("mkdir -p new/deep && cd new/deep && npm install demo", os.path.join(self.root, "new", "deep")), ("cd ~ && npm install demo", app),
+            ("echo start && cd app &&\n npm install demo", app), ("true && npm install demo", ""), ("echo 'a > b'; npm install demo", ""),
+            ("npm install demo | tail -5", ""), ("npm install demo; cd app", ""), ("npm install demo && npm test", ""),
+        ):
+            with self.subTest(command=command):
+                found = self.found(command)
+                self.assertEqual([(w.target, w.unchecked, w.folder) for w in found], [("demo", "", folder)])
+
+    def test_steps_that_may_change_what_is_fetched(self):
+        for command in (
+            "npm config set registry https://example.invalid && npm install demo", "cd $APP && npm install demo", "cd - && npm install demo",
+            "cd missing; npm install demo", "cd app || npm install demo", "(cd app) && npm install demo", "cd app & npm install demo",
+            "echo registry=x > .npmrc && npm install demo", "echo x>.npmrc; npm install demo", "printf -v PATH x; npm install demo",
+            "export A=b && npm install demo", "./echo hi && npm install demo", "echo y | npm install demo", "cd app extra && npm install demo",
+            "cd ~other && npm install demo", "mkdir -m 700 x && npm install demo",
+        ):
+            with self.subTest(command=command):
+                found = self.found(command)
+                self.assertTrue(found and all(w.unchecked for w in found), found)
+
+    def test_a_search_path_for_folders(self):
+        self.assertTrue(self.found("cd app && npm install demo", {"CDPATH": "/x"})[0].unchecked)
+        self.assertFalse(self.found("cd ./app && npm install demo", {"CDPATH": "/x"})[0].unchecked)
+
+
+class Ranges(unittest.TestCase):
+    def test_what_is_a_range(self):
+        for command, expected in (
+            ("npm install demo@^1.3.0", ("npm", "demo", "^1.3.0")), ("npm i '@a/b@~2.1'", ("npm", "@a/b", "~2.1")),
+            ("npm i demo@1", ("npm", "demo", "1")), ("npm i demo@1.2.x", ("npm", "demo", "1.2.x")),
+            ("pip install 'demo>=2,<3'", ("pypi", "demo", ">=2,<3")), ("pip install \"demo[x]>1.0\"", ("pypi", "demo", ">1.0")),
+        ):
+            with self.subTest(command=command):
+                self.assertEqual([(w.kind, w.target, w.bounds) for w in guard.recognize(command)], [expected])
+        self.assertEqual(guard.recognize("npm i demo@1.2.3")[0].bounds, "")
+
+    def test_what_a_range_allows(self):
+        for bounds, yes, no in (
+            ("^1.3.0", ("1.3.0", "1.9.9"), ("1.2.9", "2.0.0")), ("^0.2.3", ("0.2.9",), ("0.3.0",)), ("^0.0.3", ("0.0.3",), ("0.0.4",)),
+            ("^0.0", ("0.0.9",), ("0.1.0",)), ("^0", ("0.9.0",), ("1.0.0",)), ("~1.2.3", ("1.2.9",), ("1.3.0", "1.2.2")),
+            ("~1", ("1.9.0",), ("2.0.0",)), ("1.x", ("1.0.0",), ("2.0.0",)), ("1.2", ("1.2.7",), ("1.3.0",)),
+        ):
+            for version in yes:
+                self.assertTrue(guard._within_npm(version, bounds), (version, bounds))
+            for version in no:
+                self.assertFalse(guard._within_npm(version, bounds), (version, bounds))
+        self.assertTrue(guard._within_pip("2.0", ">=2,<3"))
+        self.assertFalse(guard._within_pip("3.0.0", ">=2,<3"))
+        self.assertFalse(guard._within_pip("2", ">2.0"))
+
+    def test_the_version_an_install_would_take(self):
+        def npm(latest):
+            return lambda url, limit: json.dumps({"dist-tags": {"latest": latest}, "versions": {
+                "1.0.0": {}, "1.1.0": {}, "1.2.0": {"deprecated": "no"}, "1.3.0-rc.1": {}, "2.0.0": {}}}).encode()
+
+        wanted = guard.Wanted("npm", "demo", bounds="^1.0.0")
+        self.assertEqual(guard.resolve(wanted, npm("1.0.0")), "1.0.0")
+        self.assertEqual(guard.resolve(wanted, npm("2.0.0")), "1.1.0")
+        self.assertEqual(guard.resolve(guard.Wanted("npm", "demo", bounds="^3.0.0"), npm("2.0.0")), "")
+        releases = {"1.0": [{}], "2.0": [{}], "2.1": [{"yanked": True}], "2.2": [], "2.3rc1": [{}]}
+        self.assertEqual(guard.resolve(guard.Wanted("pypi", "demo", bounds=">=1"), lambda u, l: json.dumps({"releases": releases}).encode()), "2.0")
+
+
+class Runners(Case):
+    def test_what_runners_and_other_installers_fetch(self):
+        for command, expected in (
+            ("npx some-tool --flag x", [("npm", "some-tool")]), ("npx -y some-tool@1.2.3", [("npm", "some-tool@1.2.3")]),
+            ("npx -p one -p two cmd", [("npm", "one"), ("npm", "two")]), ("npm exec -- some-tool x", [("npm", "some-tool")]),
+            ("npm x some-tool", [("npm", "some-tool")]), ("pnpm dlx some-tool", [("npm", "some-tool")]), ("yarn dlx some-tool", [("npm", "some-tool")]),
+            ("bunx some-tool", [("npm", "some-tool")]), ("bun x some-tool", [("npm", "some-tool")]), ("bun add -d demo", [("npm", "demo")]),
+            ("bun install demo", [("npm", "demo")]), ("uvx ruff check .", [("pypi", "ruff")]), ("uvx ruff@0.5.0", [("pypi", "ruff==0.5.0")]),
+            ("uvx ruff@latest", [("pypi", "ruff")]), ("uvx --from httpie http x", [("pypi", "httpie")]),
+            ("uvx --with rich tool", [("pypi", "tool"), ("pypi", "rich")]), ("uv add requests", [("pypi", "requests")]),
+            ("uv pip install requests", [("pypi", "requests")]),
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(seen(command), expected)
+
+    def test_what_fetches_nothing(self):
+        for command in ("npx", "npx --no-install tsc", "bun run build", "bun test", "bun install", "uv sync", "uv run pytest", "uv pip list",
+                        "pnpm exec tsc", "npm exec", "echo npx", "git commit -m 'bunx x'"):
+            with self.subTest(command=command):
+                self.assertEqual(seen(command), [])
+
+    def test_what_cannot_be_looked_at(self):
+        for command in ("npx -c 'x'", "npx --registry=https://example.invalid/ x", "uvx --index https://example.invalid/ x", "uv --directory a add x",
+                        "uvx --from git+https://example.invalid/r x", "npx github:o/r", "echo $(npx x)", "bash -c 'npx x'"):
+            with self.subTest(command=command):
+                found = guard.recognize(command)
+                self.assertTrue(found and all(w.unchecked for w in found), found)
+
+    def test_a_program_of_the_project_is_not_looked_at(self):
+        self.write("app/node_modules/.bin/tsc", "")
+        self.write("app/node_modules/@a/tool/package.json", "{}")
+        os.makedirs(os.path.join(self.root, "app", "src"))
+        inside = os.path.join(self.root, "app", "src")
+        for command in ("npx tsc -p .", "npx @a/tool", "npm exec tsc", "bunx tsc"):
+            self.assertEqual(guard.recognize(command, inside), [], command)
+        self.assertEqual(guard.recognize("cd app && npx tsc", self.root), [])
+        for command, cwd in (("npx tsc@5", inside), ("npx tsc", self.root), ("pnpm dlx tsc", inside), ("npx -y other", inside)):
+            self.assertTrue(guard.recognize(command, cwd), command)
+
+        def fetch(url, limit):
+            raise AssertionError("asked for " + url)
+
+        self.assertEqual(guard.judge("npx tsc", inside, self.root, {}, fetch=fetch), "")
+
+
+class Reviewed(Case):
+    """Ways past the guard that a review found."""
+
+    def test_options_after_the_program_of_npm_exec_are_npms_own(self):
+        self.write("node_modules/.bin/tool", "")
+        for command in ("npm exec tool --package=other", "npm x tool --package other"):
+            self.assertEqual([w.target for w in guard.recognize(command, self.root)], ["other"], command)
+        self.assertTrue(guard.recognize("npm exec tool --registry=https://example.invalid", self.root)[0].unchecked)
+        self.assertEqual(guard.recognize("npm exec tool -- --anything", self.root), [])
+        self.assertEqual(guard.recognize("npx tool --registry=x", self.root), [])
+
+    def test_a_program_of_the_project_counts_only_where_the_folder_is_certain(self):
+        self.write("node_modules/.bin/tool", "")
+        for command in ("cd $DIR && npx tool", "pushd /x && npx tool", "rm -rf node_modules && npx tool", "false || cd /x; npx tool"):
+            found = guard.recognize(command, self.root)
+            self.assertTrue(found and all(w.unchecked for w in found), command)
+
+    def test_refusing_and_agreeing_at_once(self):
+        self.assertTrue(guard.recognize("npx --no --yes tool")[0].unchecked)
+
+    def test_steps_that_set_variables_or_hide_a_command(self):
+        for command in ("printf -vHOME /x && npm install demo", "printf x%n PATH && npm install demo", "echo \\ #; npm install demo"):
+            self.assertTrue(guard.recognize(command, self.root), command)
+        self.assertTrue(guard.recognize("printf -vHOME /x && npm install demo", self.root)[0].unchecked)
+
+    def test_a_version_an_install_may_not_take_is_not_named(self):
+        def npm(latest, versions):
+            return lambda url, limit: json.dumps({"dist-tags": {"latest": latest}, "versions": versions}).encode()
+
+        wanted = guard.Wanted("npm", "demo", bounds="^1")
+        self.assertEqual(guard.resolve(wanted, npm("1.0.0", {"1.0.0": {"deprecated": "x"}, "1.9.9": {}})), "")
+        self.assertEqual(guard.resolve(wanted, npm("1.9.9", {"1.0.0": {"deprecated": "x"}, "1.9.9": {"deprecated": "x"}})), "")
+        self.assertEqual(guard.resolve(wanted, npm("2.0.0", {"1.0.0": {}, "1.9.9": {"deprecated": "x"}, "2.0.0": {}})), "1.0.0")
+        for engines in ({"npm": ">=999"}, {"node": ">=20.999.0"}, {"node": ">20"}):
+            self.assertEqual(guard.resolve(wanted, npm("1.0.0", {"1.0.0": {"engines": engines}, "1.9.9": {}})), "", engines)
+        for needed, expected in ((">=999", ""), ("<0", ""), (">=18", "1.0.0"), ("^18.17.0 || >=20.5.0", "1.0.0"), (">=14.x", "1.0.0"), ("*", "1.0.0")):
+            self.assertEqual(guard.resolve(wanted, npm("1.0.0", {"1.0.0": {"engines": {"node": needed}}})), expected, needed)
+
+        def pip(releases):
+            return lambda url, limit: json.dumps({"releases": releases}).encode()
+
+        wanted = guard.Wanted("pypi", "demo", bounds=">=1")
+        for other in ("2.0.post1", "2.0-1", "1!1.0", "3.0.post1"):
+            self.assertEqual(guard.resolve(wanted, pip({"2.0": [{}], other: [{}]})), "", other)
+        for other in ("1.0.post1", "3.0rc1", "3.0.dev2", "3.0b1"):
+            self.assertEqual(guard.resolve(wanted, pip({"2.0": [{}], other: [{}]})), "2.0", other)
+        self.assertEqual(guard.resolve(wanted, pip({"1.0": [{}], "2.0": [{"requires_python": ">=3.99"}]})), "")
+        self.assertEqual(guard.resolve(wanted, pip({"2.0": [{"requires_python": ">=3.8, !=3.9.0, <4"}]})), "2.0")
+
+    def test_a_member_of_a_uv_workspace_is_not_sent(self):
+        self.write("pyproject.toml", '[tool.uv.workspace]\nmembers = ["packages/*"]\n')
+        self.write("packages/inner/pyproject.toml", '[project]\nname = "acme-inner"\n')
+        wanted = guard.Wanted("pypi", "acme_inner")
+        self.assertTrue(guard.private(wanted, self.root, os.path.join(self.root, "home"), {}))
+        self.assertEqual(guard.private(guard.Wanted("pypi", "other"), self.root, os.path.join(self.root, "home"), {}), "")
+        for written in ("tool.uv.workspace = {members = ['packages/*']}\n", '[tool.uv]\nworkspace = { members = ["packages/*"] }\n',
+                        '[tool.uv]\nworkspace.members = ["packages/*"]\n', '[tool.uv."workspace"]\nmembers = ["packages/*"]\n'):
+            self.write("pyproject.toml", written)
+            with self.subTest(written=written), self.assertRaises(OSError):
+                guard.private(wanted, self.root, os.path.join(self.root, "home"), {})
+        self.write("pyproject.toml", '[tool.uv.workspace]\nmembers = [\n  # [old]\n  "packages/*",\n]\n')
+        self.assertTrue(guard.private(wanted, self.root, os.path.join(self.root, "home"), {}))
+        self.write("pyproject.toml", "[tool.uv.sources]\nother = { workspace = true }\n")
+        self.assertEqual(guard.private(wanted, self.root, os.path.join(self.root, "home"), {}), "")
 
 
 class Decisions(Case):
@@ -141,6 +327,22 @@ class Decisions(Case):
     def test_a_quiet_package_passes_silently(self):
         self.assertEqual(self.judge("npm install demo-kit", self.release({"index.js": "module.exports = 1;\n"})), "")
         self.assertTrue(self.asked)
+
+    def test_a_quiet_range_passes_and_a_bad_one_is_named(self):
+        self.assertEqual(self.judge("npm install 'demo-kit@^1.0.0'", self.release({"index.js": "module.exports = 1;\n"})), "")
+        self.assertIn("demo-kit ^1.0.0 (resolved to 1.0.0)", self.judge("npm install demo-kit@^1.0.0", self.release({"setup.js": LOADER})))
+        reason = self.judge("npm install demo-kit@^9", self.release({"index.js": "1;\n"}))
+        self.assertIn("no published version satisfies", reason)
+
+    def test_a_private_name_with_a_range_sends_nothing(self):
+        self.write("work/.npmrc", "@acme:registry=https://npm.example.invalid/\n")
+        self.assertIn("was not sent", self.judge("npm install '@acme/billing@^1'"))
+        self.assertEqual(self.asked, [])
+
+    def test_a_chain_uses_the_settings_of_the_folder_it_moves_to(self):
+        self.write("work/app/.npmrc", "registry=https://npm.example.invalid/\n")
+        self.assertIn("was not sent", self.judge("cd app && npm install billing"))
+        self.assertEqual(self.asked, [])
 
     def test_an_unreachable_registry_is_incomplete(self):
         def fetch(url, limit):

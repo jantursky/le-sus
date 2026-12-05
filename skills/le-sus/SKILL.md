@@ -4,7 +4,7 @@ description: Investigate an untrusted repository, folder, file, PDF, Office docu
 license: MIT
 compatibility: Needs Python 3.9 or newer, standard library only. Network access is optional.
 metadata:
-  version: "1.9.1"
+  version: "1.10.0"
 ---
 
 # Le Sus

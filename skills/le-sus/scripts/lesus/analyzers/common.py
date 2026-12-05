@@ -8,6 +8,21 @@ CODE = (".rs", ".go", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".ct
 PROSE = (".md", ".mdx", ".txt", ".rst")
 
 
+def says(text: str, words) -> bool:
+    """Whether any of these appears. Far cheaper than a pattern, so it is asked first.
+
+    The words must be such that the pattern cannot match without one of them.
+    """
+    return any(word in text for word in words)
+
+
+def may_say(text: str, words) -> bool:
+    """The same before a pattern that ignores case. Outside ASCII some letters match ones they do not
+    lower to, so there the pattern is always asked.
+    """
+    return not text.isascii() or says(text.lower(), words)
+
+
 def finding(source: Source, rule: str, severity: str, title: str, offset: Optional[int] = None, evidence: str = "") -> Finding:
     line = 0 if offset is None else source.line_of(offset)
     return Finding(rule, severity, title, source.path, line, printable(evidence))

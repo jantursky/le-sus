@@ -85,7 +85,8 @@ def masked_arguments(arguments: list) -> list:
 def bare_address(url: str) -> str:
     """Where an address leads, without what may be a key in its user, path or query."""
     found = ADDRESS.match(url)
-    if not found:
+    # A "/" inside a password ends what looks like the host early; the "@" further on gives it away.
+    if not found or ("@" in found.group(3) and (":" in found.group(2) or "." not in found.group(2))):
         return MASK
     rest = "/" + MASK if found.group(3).strip("/") else found.group(3)
     return found.group(1) + found.group(2) + rest

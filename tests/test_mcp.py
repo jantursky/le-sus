@@ -41,7 +41,7 @@ class Server(Case):
         self.assertEqual(mcp.handle(stateless("tools/list", version="1999-01-01"))["error"]["code"], -32022)
 
     def test_investigates(self):
-        self.write("a.js", "eval(atob('x'))")
+        self.write("a.js", "ev" "al(at" "ob('x'))")
         result = self.call(target=self.root)
         self.assertFalse(result["isError"])
         self.assertIn("HIGH-RISK INDICATORS", result["content"][0]["text"])

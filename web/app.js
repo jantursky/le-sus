@@ -67,7 +67,7 @@ copyButtons();
 themeSwitch($("theme"));
 tabList($("install-tabs"));
 // The answer may have been closed since the page came.
-$("what-sent").addEventListener("click", () => ($("privacy").open = true));
+for (const link of document.querySelectorAll('a[href="#privacy"]')) link.addEventListener("click", () => ($("privacy").open = true));
 let paused = false;
 motionSwitch($("motion"), (on) => {
   paused = on;
@@ -826,7 +826,7 @@ if (!STILL) {
       arrive.unobserve(entry.target);
     }
   }, { rootMargin: "0px 0px -10% 0px" });
-  for (const node of document.querySelectorAll(".block h2, .intro, .mosaic, .installs, .faq details, footer .wrap")) {
+  for (const node of document.querySelectorAll(".block h2, .intro, .mosaic, .installs, .faq details")) {
     node.classList.add("rise");
     arrive.observe(node);
   }

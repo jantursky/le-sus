@@ -1,4 +1,4 @@
-"""Runs the built demo in Chromium. Only the page's own files and cdn.jsdelivr.net are real.
+"""Runs the built demo in Chromium, or in the engine LE_SUS_BROWSER names (firefox, webkit). Only the page's own files and cdn.jsdelivr.net are real.
 
 Every request that leaves the local server is printed, so the log of a run shows what went where.
 """
@@ -22,6 +22,7 @@ import build  # noqa: E402
 
 CACHE = os.path.join(HERE, ".cache")
 CDN = "cdn.jsdelivr.net"
+ENGINE = os.environ.get("LE_SUS_BROWSER") or "chromium"
 # The runtime is large and the first load of it may come from the network.
 SLOW = 120000
 CORS = {"access-control-allow-origin": "*"}
@@ -76,8 +77,12 @@ class Demo(unittest.TestCase):
         cls.url = "http://127.0.0.1:%d/" % cls.server.server_address[1]
         cls.playwright = sync_playwright().start()
         # A request that slips past the routes below cannot find its host.
-        rules = "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE %s" % CDN
-        cls.browser = cls.playwright.chromium.launch(args=["--host-resolver-rules=" + rules])
+        if ENGINE == "chromium":
+            options = {"args": ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE %s" % CDN]}
+        else:
+            # The others take no such rules; a proxy that is not there stops the same requests.
+            options = {"proxy": {"server": "http://127.0.0.1:9", "bypass": "127.0.0.1,%s" % CDN}}
+        cls.browser = getattr(cls.playwright, ENGINE).launch(**options)
 
     @classmethod
     def tearDownClass(cls):
@@ -119,6 +124,9 @@ class Demo(unittest.TestCase):
 
     def route(self, route):
         request = route.request
+        # WebKit passes addresses of data already in the page through here; they reach no network.
+        if request.url.startswith(("blob:", "data:")):
+            return route.continue_()
         host = urlsplit(request.url).hostname
         self.requests.append(request.url)
         if host == "127.0.0.1":

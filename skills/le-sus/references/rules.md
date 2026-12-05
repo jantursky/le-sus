@@ -2,11 +2,11 @@
 
 | Rule | Severity | Matches |
 | --- | --- | --- |
-| LS101 | high, medium in right-to-left translations | Bidirectional control and Unicode tag characters. A direction mark is medium when its own line holds Hebrew, Arabic or similar letters and the file is a translation resource (`.po`, `.pot`, `.xlf`, `.resx`, `.strings` and the like, or JSON, YAML or properties in a locale folder, other than known manifest and configuration names). Code stays high, and so do tag characters |
+| LS101 | high, medium in right-to-left translations | Bidirectional control and Unicode tag characters. A direction mark is medium when its own line holds Hebrew, Arabic or similar letters and the file is a translation resource (`.po`, `.pot`, `.xlf`, `.resx`, `.strings` and the like, or JSON, YAML or properties in a locale folder, other than known manifest and configuration names). In such a file of a locale written from right to left (`he`, `ar`, `fa`, `ur`, `ckb` and the like) a mark in a translated string is medium too, letters or not; in a key, a name or the original text it needs such letters on the line. Code stays high, and so do tag characters |
 | LS102 | medium | Zero-width and filler characters next to ASCII |
 | LS103 | high in code and JSON, else medium | Content after 80 or more spaces or tabs |
 | LS104 | medium | Content below 200 or more blank lines |
-| LS105 | high, medium in prose | Download that is then run: piped or substituted into an interpreter, made executable, `certutil`, `bitsadmin`, `mshta`, PowerShell |
+| LS105 | high, medium in prose and in comments | Download that is then run: piped or substituted into an interpreter, made executable, `certutil`, `bitsadmin`, `mshta`, PowerShell. In shell, PowerShell, Python and JavaScript files a command that lies wholly in the comments the file opens with, before anything else, is medium; later comments stay high, and so does the first line of a shell script when it holds quotes |
 | LS106 | high | Decoding combined with `eval`, `Function` or `exec` |
 | LS107 | high | Many `_0x...` identifiers |
 | LS108 | medium | Encoded blob of 800 or more characters in code |

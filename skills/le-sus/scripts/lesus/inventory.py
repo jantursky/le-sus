@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import stat
 from typing import Dict, Iterator, List, Optional, Tuple
 
@@ -45,6 +46,10 @@ TABLE = re.compile(r"^[ \t]*\[+[ \t]*([^\]\n]+?)[ \t]*\]+[ \t]*(?:#.*)?$")
 ASSIGNMENT = re.compile(r"^[ \t]*([\w.\"'-]+)[ \t]*=[ \t]*(.*)$")
 STRING = re.compile(r"\"((?:[^\"\\\n]|\\.)*)\"|'([^'\n]*)'")
 SERVER_TABLE = re.compile(r"^mcp_servers\.(\"[^\"]+\"|'[^']+'|[\w-]+)(\..+)?$")
+# A string, kept as it is, or a comment.
+COMMENT = re.compile(r"(\"(?:[^\"\\\n]|\\.)*\"|'[^'\n]*')|#[^\n]*")
+# A dot of a table name, which TOML lets stand between spaces.
+SPACED_DOT = re.compile(r"(\"[^\"]*\"|'[^']*')|[ \t]*\.[ \t]*")
 
 
 class BadSnapshot(ValueError):
@@ -298,7 +303,11 @@ class _Home:
         if not isinstance(definitions, dict):
             return
         for name, definition in sorted(definitions.items()):
-            label = printable(str(name), 100) + (" (%s)" % where if where else "")
+            label = printable(str(name), 100)
+            if label != str(name):
+                # Names that only look alike once made safe to show must stay apart.
+                label += " [%s]" % _digest(str(name))[:8]
+            label += " (%s)" % where if where else ""
             item = Item("mcp", label, self.shown(path), _digest(json.dumps(definition, sort_keys=True)))
             if self.add(item):
                 self.virtual(item, ".mcp.json", _written({"mcpServers": {str(name): agents.masked(definition)}}), rewritten=_server(str(name), definition))
@@ -383,10 +392,22 @@ class _Home:
 
 def _program(command: str) -> str:
     """The name of the program a command line starts, and nothing that follows it."""
-    for word in command.split():
-        if not re.match(r"^[A-Za-z_]\w*=", word):
-            name = word.strip("\"'").replace("\\", "/").rsplit("/", 1)[-1]
-            return name if re.match(r"^[\w.@+-]{1,60}$", name) else MASK
+    # Read as a shell reads it, so that a quoted value with a space does not pass for the program.
+    # Backslashes are kept, for the paths of Windows.
+    reader = shlex.shlex(command, posix=True)
+    reader.whitespace_split, reader.commenters, reader.escape = True, "", ""
+    try:
+        words = list(reader)
+    except ValueError:
+        return MASK
+    # Values set before the program, written in a way that is not followed here.
+    if re.match(r"\s*[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=", command) and any(sign in command for sign in ("\\", "$'", "=(", "$(", "`", "${")):
+        return MASK
+    for word in words:
+        if re.match(r"^[A-Za-z_]\w*\+?=", word):
+            continue
+        name = word.replace("\\", "/").rsplit("/", 1)[-1]
+        return name if re.match(r"^[\w.@+-]{1,60}$", name) else MASK
     return ""
 
 
@@ -447,28 +468,42 @@ def _toml(text: str) -> Tuple[Dict[str, dict], list, bool]:
     """
     servers: Dict[str, dict] = {}
     notify: list = []
-    unread = False
     table = ""
+    # Text over several lines is not taken apart, and what stands in it could pass for settings.
+    unread = ('"""' in text or "\'\'\'" in text) and "mcp_servers" in text
     lines = text.split("\n")
     at = 0
     while at < len(lines):
         line = lines[at]
         at += 1
+        line = COMMENT.sub(lambda m: m.group(1) or "", line)
         heading = TABLE.match(line)
         if heading:
-            table = heading.group(1)
+            table = SPACED_DOT.sub(lambda m: m.group(1) or ".", heading.group(1))
             server = SERVER_TABLE.match(table)
             if server:
                 servers.setdefault(server.group(1).strip("\"'"), {})
+            elif table != "mcp_servers" and ("mcp_servers" in table or "\\" in table):
+                unread = True
+            continue
+        if line.lstrip().startswith("[") and "mcp_servers" in line:
+            table, unread = "", True
             continue
         found = ASSIGNMENT.match(line)
         if not found:
+            # Anything else that concerns servers is a form that is not read, a dotted name with spaces among them.
+            unread = unread or bool(line.strip() and ("mcp_servers" in line or table.startswith("mcp_servers")))
             continue
         key, value = found.group(1).strip("\"'"), found.group(2)
         if value.startswith("["):
             # An array may run over several lines.
-            while STRING.sub("", value).count("[") > STRING.sub("", value).count("]") and at < len(lines):
-                value += "\n" + lines[at]
+            while STRING.sub("", value).count("[") > STRING.sub("", value).count("]"):
+                following = COMMENT.sub(lambda m: m.group(1) or "", lines[at]) if at < len(lines) else None
+                # An array that never closes would swallow the tables below it.
+                if following is None or '\"\"\"' in following or re.match(r"^[ \t]*\[+[ \t]*[A-Za-z_][\w.\"' -]*\]+[ \t]*$", following):
+                    unread = True
+                    break
+                value += "\n" + following
                 at += 1
         strings = [a or b for a, b in STRING.findall(value)]
         if not table and key == "notify":
@@ -476,7 +511,7 @@ def _toml(text: str) -> Tuple[Dict[str, dict], list, bool]:
         server = SERVER_TABLE.match(table)
         if not server:
             # Servers can also be written as inline tables or dotted names, which are not taken apart.
-            unread = unread or table == "mcp_servers" or (not table and key.split(".")[0] == "mcp_servers")
+            unread = unread or table == "mcp_servers" or (not table and "mcp_servers" in found.group(1))
             continue
         about = servers[server.group(1).strip("\"'")]
         if server.group(2):
@@ -515,9 +550,17 @@ def load(path: str) -> Dict[str, str]:
     return saved
 
 
+def _digests(items: List[Item]) -> Dict[str, str]:
+    """One digest per key; items that share a key are covered together, so that none hides another."""
+    found: Dict[str, List[str]] = {}
+    for item in items:
+        found.setdefault(item.key, []).append(item.digest)
+    return {key: digests[0] if len(digests) == 1 else _digest(" ".join(sorted(digests))) for key, digests in found.items()}
+
+
 def save(path: str, items: List[Item]) -> None:
     """Names, places and digests only; nothing that is in the files."""
-    text = json.dumps({"le-sus-inventory": SCHEMA, "items": {i.key: i.digest for i in items}}, indent=2, sort_keys=True)
+    text = json.dumps({"le-sus-inventory": SCHEMA, "items": _digests(items)}, indent=2, sort_keys=True)
     with open(path, "x", encoding="utf-8") as handle:
         handle.write(text + "\n")
 
@@ -530,7 +573,7 @@ def summary(items: List[Item], saved: Optional[Dict[str, str]] = None) -> dict:
         ]
     }
     if saved is not None:
-        now = {i.key: i.digest for i in items}
+        now = _digests(items)
         named = lambda keys: sorted(printable(k, 600, secrets=False) for k in keys)
         result["changes"] = {
             "added": named(k for k in now if k not in saved),

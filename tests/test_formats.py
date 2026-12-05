@@ -165,7 +165,7 @@ class Pdf(Case):
         self.assertEqual((rules, result), (set(), "NO KNOWN INDICATORS"))
 
     def test_script_run_on_opening_through_a_reference(self):
-        data = pdf(b"<< /Type /Catalog /OpenAction 2 0 R >>", b"<< /S /JavaScript /JS 3 0 R >>", stream(b"app.alert(1); eval(atob('x'));"))
+        data = pdf(b"<< /Type /Catalog /OpenAction 2 0 R >>", b"<< /S /JavaScript /JS 3 0 R >>", stream(b"app.alert(1); ev" b"al(at" b"ob('x'));"))
         rules, _, findings, _ = self.check("a.pdf", data)
         self.assertLessEqual({("LS902", "high"), ("LS901", "medium"), ("LS106", "high")}, rules)
         self.assertTrue(any(f.path == "a.pdf#pdf-script-1.js" for f in findings))

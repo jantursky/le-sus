@@ -4,6 +4,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-05
+
+### Added
+
+- The install guard checks `npx`, `bunx`, `uvx`, `uv`, `bun` and the `exec` and `dlx` forms, simple npm and pip version ranges (resolved from the registry, the checked version is named), and a fetch that follows `cd`, `mkdir`, `echo`, `printf` or `true`. A program already in the project is run without a request.
+
+### Changed
+
+- A download-and-run command in the comments a shell, PowerShell, Python or JavaScript file opens with, such as a usage line in an installer, is medium instead of high. Anywhere after the first line of code it stays high.
+- Direction marks in translated strings of right-to-left locales are medium instead of high.
+- Large targets scan much faster; a large published package takes less than half the time. Findings are the same.
+- The samples in Le Sus's own tests no longer read as attacks when the repository itself is scanned.
+
+### Fixed
+
+- Codex configuration: a bracket in a comment or a table name with spaces no longer hides MCP servers from `--installed`, and a form that is not read leaves the result incomplete.
+- `--since` reports a new server whose name only looks like an existing one.
+- Reports no longer show part of a credential from a quoted value before a command, or from an address with `/` in its password.
+- Names held back by `pip.conf` settings written with a colon, by Yarn scopes at another indent and by uv workspace members are no longer sent to online checks.
+- The install guard sees npm's other spellings of `install`, `python -Im pip` and a command after an escaped space and `#`, and asks for `printf` options in a chain.
+- Web demo: the footer is visible on large screens, and its Privacy link opens the answer.
+
 ## [1.9.1] - 2026-12-05
 
 ### Changed

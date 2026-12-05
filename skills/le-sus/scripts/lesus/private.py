@@ -5,14 +5,14 @@ from typing import Dict, List, Set, Tuple
 
 from . import lockfiles
 from .analyzers import dependencies, triggers
-from .analyzers.common import load_json
+from .analyzers.common import load_json, says
 from .model import Coverage, Source
 
 PUBLIC_HOST = re.compile(r"^https://registry\.(?:npmjs\.org|yarnpkg\.com)/?$")
 NPMRC_REGISTRY = re.compile(r"^[ \t]*(?:(@[\w.-]+):)?registry[ \t]*=[ \t]*[\"']?([^\s\"']+)", re.M)
 YARNRC_DEFAULT = re.compile(r"^npmRegistryServer:[ \t]*[\"']?([^\s\"']+)", re.M)
-YARNRC_SCOPES = re.compile(r"^npmScopes:[ \t\r]*\n((?:[ \t]+[^\n]*\n?)+)", re.M)
-YARNRC_SCOPE = re.compile(r"^  [\"']?@?([\w.-]+)[\"']?:", re.M)
+YARNRC_SCOPES = re.compile(r"^[\"']?npmScopes[\"']?[ \t]*:([^\n]*)", re.M)
+YARNRC_SCOPE = re.compile(r"[\"']?@?([\w.-]+)[\"']?[ \t]*:")
 YARN1_REGISTRY = re.compile(r"^[ \t]*[\"']?(?:(@[\w.-]+):)?registry[\"']?[ \t]+[\"']([^\"'\s]+)", re.M)
 # pnpm-workspace.yaml and bunfig.toml: a name or scope followed by an address.
 NAMED_REGISTRY = re.compile(r"^[ \t]*[\"']?(@?[\w.-]+)[\"']?[ \t]*[:=][ \t]*(?:\{[^}\n]*?\burl[ \t]*=[ \t]*)?[\"']?(https?://[^\s\"'},]+)", re.M)
@@ -24,7 +24,7 @@ PROSE = (".md", ".mdx", ".rst", ".html")
 SOURCES = (".go", ".py", ".rs", ".rb", ".php", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
 PYTHON_CONFIG = re.compile(r"(?:^|/)(?:(?:requirements|constraints)[\w.-]*\.(?:txt|in)|requirements/[^/]+\.(?:txt|in)|pip\.(?:conf|ini)|pyproject\.toml|pipfile|uv\.toml|poetry\.toml|setup\.cfg)$", re.I)
 # Another index, said as a setting in a Python configuration.
-PYTHON_OPTION = re.compile(r"^[ \t]*(?:-i|-f|--index[\w-]*|--default-index|--extra[\w-]*|--find[\w-]*|--no-index|(?:[\w-]+\.)*(?:extra-)?index-url[ \t]*=|(?:extra_)?index_url[ \t]*=|find-links[ \t]*=)([^\n]*)", re.M)
+PYTHON_OPTION = re.compile(r"^[ \t]*(?:-i|-f|--index[\w-]*|--default-index|--extra[\w-]*|--find[\w-]*|--no-index|(?:[\w-]+\.)*(?:extra-)?index-url[ \t]*[=:]|(?:extra_)?index_url[ \t]*[=:]|find-links[ \t]*[=:]|no-index[ \t]*[=:])([^\n]*)", re.M)
 # The same on a command line in a build, CI or shell file.
 PYTHON_COMMAND = re.compile(r"(?:--(?:extra-|default-)?index(?:-url)?|--extra-index|--find-links|\bpip[\d.]{0,5}[ \t]+config[ \t]+set[ \t]+[\w.-]{0,40}(?:index-url|find-links))(?![\w-])[ \t=]*([^\s]{0,300})")
 PIP_INSTALL = re.compile(r"\bpip[\d.]{0,5}[ \t]+(?:install|download|wheel|sync|compile)\b[^\n]{0,500}")
@@ -65,6 +65,8 @@ def _unsettled(coverage: Coverage) -> bool:
 
 def _on_command_line(text: str) -> bool:
     """Whether a command in a build or shell file points pip or a tool like it at another index."""
+    if not says(text, ("index", "find-links", "pip")):
+        return False
     if NO_INDEX.search(text):
         return True
     if any(not PUBLIC_INDEX.match(found.group(1)) for found in PYTHON_COMMAND.finditer(text)):
@@ -80,6 +82,27 @@ def _owner(module: str) -> str:
 
 def _normal(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _yarn_scopes(said: str, below: str):
+    """The scopes listed under "npmScopes", or nothing when they cannot be told."""
+    if said.strip() and not said.strip().startswith("#"):
+        return None
+    scopes, indent = set(), 0
+    for line in below.split("\n"):
+        bare = line.strip()
+        if not bare or bare.startswith("#"):
+            continue
+        depth = len(line) - len(line.lstrip(" \t"))
+        if not depth:
+            break
+        indent = indent or depth
+        if depth <= indent:
+            found = YARNRC_SCOPE.match(bare)
+            if not found or depth < indent:
+                return None
+            scopes.add("@" + found.group(1))
+    return scopes
 
 
 class Plan:
@@ -109,13 +132,13 @@ class Plan:
         if PYTHON_CONFIG.search(source.path):
             self._python_config(source)
         else:
-            if PYTHON_ENVIRONMENT.search(source.text):
+            if says(source.text, ("PIP_", "UV_", "POETRY_", "PDM_PYPI")) and PYTHON_ENVIRONMENT.search(source.text):
                 self.python_index = True
             if ending not in SOURCES:
                 self.python_index |= _on_command_line(source.text)
         if source.name == "setup.py":
             self.python_own.update(_normal(n) for n in SETUP_NAME.findall(source.text)[:50])
-        if ending not in SOURCES and GO_PRIVATE.search(source.text):
+        if ending not in SOURCES and says(source.text, ("GO", "insteadOf")) and GO_PRIVATE.search(source.text):
             self.go_private = True
         if source.name == "go.mod":
             self.go_own.update(_owner(module) for module in GO_MODULE.findall(source.text))
@@ -198,8 +221,13 @@ class Plan:
         elif source.name == ".yarnrc.yml":
             server = YARNRC_DEFAULT.search(source.text)
             self.private_default |= bool(server and not PUBLIC_HOST.match(server.group(1)))
-            for block in YARNRC_SCOPES.findall(source.text):
-                self.scopes.update("@" + s for s in YARNRC_SCOPE.findall(block))
+            for listed in YARNRC_SCOPES.finditer(source.text):
+                scopes = _yarn_scopes(listed.group(1), source.text[listed.end() + 1 :])
+                if scopes is None:
+                    # Written in a way that is not read, so any name may belong elsewhere.
+                    self.private_default = True
+                else:
+                    self.scopes.update(scopes)
         elif source.name == "package.json":
             data = load_json(source.text)
             if isinstance(data, dict) and isinstance(data.get("name"), str):

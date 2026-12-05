@@ -84,16 +84,20 @@ To remove it: `claude plugin uninstall le-sus-guard@le-sus`. It needs `python3` 
 | Command | What is looked at |
 | --- | --- |
 | `git clone` of a github.com repository | its files, as above, without cloning |
-| `npm`, `pnpm` or `yarn` `add`/`install <name>` | the published package, without installing |
-| `pip install <name>`, also `python -m pip` | the published package |
+| `npm`, `pnpm`, `yarn` or `bun` `add`/`install <name>` | the published package, without installing |
+| `npx`, `npm exec`, `pnpm dlx`, `yarn dlx`, `bunx`, `bun x` | the published package, unless the project already has a program of that name installed |
+| `pip install <name>`, also `python -m pip` and `uv pip` | the published package |
+| `uv add <name>`, `uvx <name>` | the published package |
 | `claude plugin install <name>` | the plugin in the local copy of its marketplace, or its repository or package. Installing refreshes a marketplace that comes from a repository or address, so for those you are always asked and told that only the local copy was seen |
 
-Claude Code then asks you, with the verdict, rule IDs, titles and file paths, when a finding is high, when the check is incomplete, and when something could not be checked: another host, a path, file, address or version range, options that may change the source, variables set for the command, or a command that fetches as one of a chain. Otherwise the guard says nothing and your usual permission rules apply. It never denies, and never runs the command.
+Claude Code then asks you, with the verdict, rule IDs, titles and file paths, when a finding is high, when the check is incomplete, and when something could not be checked: another host, a path, file, address or an unusual version range, options that may change the source, variables set for the command, or a fetch that follows other steps in a chain. Otherwise the guard says nothing and your usual permission rules apply. It never denies, and never runs the command.
+
+In a chain such as `cd app && npm install name`, the package is checked when every earlier step only changes into a folder written out in full, makes folders or prints text, and the steps are joined with `&&`, `;` or a new line. npm caret, tilde and `1.x` ranges, and quoted pip bounds such as `'name>=2,<3'`, are resolved to the published version an install would most likely take; the question names it. Where that depends on your Node, on a post release or an epoch, you are asked and told it was not checked.
 
 Limits, so do not rely on it alone:
 
-- It reads the command, not what the command leads to. Scripts, aliases, other commands (`npx`, `gh repo clone`, `uv`, `bun`, `claude plugin marketplace add`, `curl | sh`, MCP tools and others), unusual shell syntax and `npm install` without names pass unnoticed.
-- A quiet check covers the published files, not what the dependencies contain, and the later install may fetch another version than the one looked at.
+- It reads the command, not what the command leads to. Scripts, aliases, other commands (`gh repo clone`, `uv tool`, `uv sync`, `pipx`, `claude plugin marketplace add`, `curl | sh`, MCP tools and others), unusual shell syntax and `npm install` without names pass unnoticed.
+- A quiet check covers the published files, not what the dependencies contain, and the later install may fetch another version than the one looked at, also for a range: which Python pip runs under and the settings of the installer are not weighed.
 - A check has 90 seconds; after that you are asked and told nothing was checked. If the hook cannot start at all, for example without `python3`, Claude Code runs the command without asking.
 - The scanner is shared with the main plugin through a symbolic link, which a checkout on Windows may not keep. There the guard asks about every command it recognizes and says it was not checked.
 
@@ -198,7 +202,7 @@ steps:
   - uses: actions/checkout@v7
     with:
       persist-credentials: false
-  - uses: jantursky/le-sus@v1.9.1
+  - uses: jantursky/le-sus@v1.10.0
     with:
       path: "."
       fail-on: high
@@ -236,7 +240,7 @@ python3 web/build.py --serve
 
 `vercel.json` builds it into `web/dist` and sets a content security policy. The page loads Pyodide, fonts and, only for an explanation, the Anthropic SDK from `cdn.jsdelivr.net`. It takes selections up to 150 MB. The scanner starts loading once you reach for the intake, decorative motion can be paused, and scans and filters are announced to screen readers.
 
-The page is tested in Chromium with [Playwright](https://playwright.dev/python/), which only these tests need. Registries, GitHub and Anthropic are simulated; Pyodide, fonts and the SDK come from `cdn.jsdelivr.net` and are kept in `tests/browser/.cache`.
+The page is tested in Chromium with [Playwright](https://playwright.dev/python/), which only these tests need; `LE_SUS_BROWSER=firefox` or `webkit` runs them in another engine once it is installed. Registries, GitHub and Anthropic are simulated; Pyodide, fonts and the SDK come from `cdn.jsdelivr.net` and are kept in `tests/browser/.cache`.
 
 ```sh
 python3 -m venv .venv

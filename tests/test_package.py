@@ -262,7 +262,7 @@ class PyPiPackages(unittest.TestCase):
                        {"demo-1.0/setup.py": "from setuptools import setup\nsetup()\n"})
         source.release("1.1", "2025-02-01", {
             "demo/__init__.py": "x = 1\n",
-            "demo_init.pth": "import base64; exec(base64.b64decode(b'cHJpbnQoMSk='))\n",
+            "demo_init.pth": "import bas" "e64; ex" "ec(bas" "e64.b64d" "ecode(b'cHJpbnQoMSk='))\n",
             "demo-1.1.dist-info/METADATA": "Name: demo\nRequires-Dist: Quiet-Helper>=1\nRequires-Dist: pytest ; extra == 'test'\n",
         }, {"demo-1.1/setup.py": "from setuptools import setup\nsetup()\n"})
         findings, coverage, summary = run(source, "pypi:demo")

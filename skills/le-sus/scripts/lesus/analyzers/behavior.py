@@ -3,7 +3,7 @@ import re
 from typing import Dict, Iterator, List, Optional, Pattern, Tuple
 
 from ..model import Finding, Source
-from .common import CODE, finding
+from .common import CODE, finding, may_say, says
 
 JS = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
 PYTHON = (".py",)
@@ -21,6 +21,9 @@ JS_SINK = re.compile(
     r"|\bvm\s*\.\s*runIn\w*Context\s*\(|\bchild_process\s*\.\s*exec(?:Sync)?\s*\("
     r"|\b(?:globalThis|window|global)\s*\.\s*(?:eval|Function)\s*\(|\(\s*0\s*,\s*eval\s*\)\s*\("
 )
+# Without one of these words the patterns for fetching cannot match.
+JS_FETCH_WORDS = ("fetch", "axios", "got", "needle", "superagent", "http", "request", ".responseText")
+PY_FETCH_WORDS = ("urlopen", "requests", "httpx", ".recv")
 # Loading what was just serialized in the same expression copies an object; nothing new comes in.
 ROUND_TRIP = re.compile(r"\s*(?:pickle|marshal)\s*\.\s*dumps\s*\(")
 # `exec` taken out of child_process is a sink under its bare name.
@@ -130,6 +133,13 @@ WRITES = re.compile(
 )
 
 
+# Without one of these words the pattern of the same name cannot match.
+PRIVATE_DATA_WORDS = (".ssh", "id_rsa", "id_ed25519", "credentials", ".git-", ".kube", "Login Data", "Local Extension Settings", "logins.json",
+                      "key4.db", "login.keychain", "wallet.dat", "nkbihfbeogaeaoehlefnkodbefgpgknn", "solana", "process.env", "os.environ")
+PERSIST_COMMAND_WORDS = ("schtasks", "crontab", "systemctl", "launchctl", ">>")
+PERSIST_PLACE_WORDS = ("launch", "/etc/cron", "systemd", "currentversion", "startup", "bashrc", "zshrc", "bash_profile", "authorized_keys")
+
+
 # Passing a key to ssh uses it; it does not read it.
 SSH_USE = re.compile(
     r"(?:^|[;&|]|\$\()[ \t]*(?:sudo[ \t]+)?(?:(?:ssh|sftp)[ \t](?:[^\n;&|]{0,150}[ \t])?-i[ \t]*|ssh-add[ \t]+|ssh-keygen[ \t][^\n;&|]{0,100}-f[ \t]*)"
@@ -165,16 +175,21 @@ def analyze(source: Source) -> Iterator[Finding]:
     text = source.text
     engines = []
     if name.endswith(JS):
-        engines.append((JS_FETCH, JS_SINK_WITH_EXEC if JS_EXEC_IMPORT.search(text) else JS_SINK))
+        engines.append((JS_FETCH, JS_FETCH_WORDS, "child_process"))
     if name.endswith(PYTHON):
-        engines.append((PY_FETCH, PY_SINK))
-    for fetch, sink in engines:
-        hit = loader(text, fetch, sink) if fetch.search(text) else None
+        engines.append((PY_FETCH, PY_FETCH_WORDS, ""))
+    for fetch, words, importing in engines:
+        hit = None
+        if says(text, words) and fetch.search(text):
+            sink = PY_SINK
+            if fetch is JS_FETCH:
+                sink = JS_SINK_WITH_EXEC if importing in text and JS_EXEC_IMPORT.search(text) else JS_SINK
+            hit = loader(text, fetch, sink)
         if hit:
             yield finding(source, "LS701", "high", "Content fetched from the network reaches code execution", hit[0], hit[1].strip())
-    private = _private(text)
-    persist = PERSIST_COMMAND.search(text)
-    if not persist and WRITES.search(text):
+    private = _private(text) if says(text, PRIVATE_DATA_WORDS) else None
+    persist = PERSIST_COMMAND.search(text) if may_say(text, PERSIST_COMMAND_WORDS) else None
+    if not persist and may_say(text, PERSIST_PLACE_WORDS) and WRITES.search(text):
         persist = _written(text)
     sends = SENDS.search(text) if private or persist else None
     if private:

@@ -30,11 +30,13 @@ MAX_CONFIG = 1024 * 1024
 
 # Words that make a command worth a question when it cannot be taken apart safely.
 WORDS = re.compile(
-    r"\bgit\b[^\n;|&]{0,300}\bclone\b|\b(?:npm|pnpm|yarn)\b[^\n;|&]{0,300}\b(?:add|install|isntall|inst|ins|in|i)[ \t]+[^\s;|&]"
-    r"|(?:\bpip[\d.]{0,5}\b|-mpip\b)[^\n;|&]{0,300}\binstall\b|\bclaude\b[^\n;|&]{0,300}\bplugins?[ \t]+(?:install|i)\b")
+    r"\bgit\b[^\n;|&]{0,300}\bclone\b|\b(?:npm|pnpm|yarn)\b[^\n;|&]{0,300}\b(?:add|install-test|install|instal|insta|inst|ins|in|isntall|isntal|isnta|isnt|it|i|exec|x|dlx)[ \t]+[^\s;|&]"
+    r"|(?:\bpip[\d.]{0,5}\b|-[A-Za-z]{0,6}mpip\b)[^\n;|&]{0,300}\binstall\b|\bclaude\b[^\n;|&]{0,300}\bplugins?[ \t]+(?:install|i)\b"
+    r"|\b(?:npx|bunx|uvx)[ \t]+[^\s;|&]|\b(?:bun|uv)[ \t][^\n;|&]{0,300}\b(?:add|a|install|i|x)[ \t]+[^\s;|&]")
 # Cheap enough for any length: a tool without any of its verbs is nothing to look at.
-QUICK = ((re.compile(r"git"), re.compile(r"clone")), (re.compile(r"npm|yarn"), re.compile(r"install|isntall|add|\b(?:i|in|ins|inst)\b")),
-         (re.compile(r"pip|claude"), re.compile(r"install|\bi\b")))
+QUICK = ((re.compile(r"git"), re.compile(r"clone")), (re.compile(r"npm|yarn"), re.compile(r"inst|isnt|add|\b(?:i|in|ins|it)\b")),
+         (re.compile(r"pip|claude"), re.compile(r"install|\bi\b")), (re.compile(r"npm|yarn"), re.compile(r"exec|dlx|\bx\b")),
+         (re.compile(r"npx|bunx|uvx"), re.compile(r"x")), (re.compile(r"\bbun\b|\buv\b"), re.compile(r"add|install|\b(?:a|i|x)\b")))
 WRAPPERS = ("sudo", "doas", "env", "time", "timeout", "nice", "nohup", "command", "exec", "xargs", "eval", "bash", "sh", "zsh", "dash", "if", "then",
             "elif", "while", "until", "do", "else", "!", "{", "corepack", "stdbuf", "caffeinate", "ionice", "setsid")
 ASSIGNMENT = re.compile(r"^[A-Za-z_]\w*=")
@@ -42,7 +44,15 @@ REDIRECT = re.compile(r"^(?:\d*(?:>>?|<<?<?)|&>>?)&?(.*)$")
 PYTHON = re.compile(r"^(?:python[\d.]*|py)$")
 PIP = re.compile(r"^pip[\d.]*$")
 
-NPM_VERBS = ("install", "i", "add", "in", "ins", "inst", "isntall")
+# npm takes each of these for "install" or "install-test".
+NPM_VERBS = ("install", "i", "add", "in", "ins", "inst", "insta", "instal", "isnt", "isnta", "isntal", "isntall", "install-test", "it")
+BUN_VERBS = ("install", "i", "add", "a")
+# Flags of runners such as npx that leave alone what is fetched and from where.
+RUNNER_FLAGS = {"-y", "--yes", "-q", "--quiet", "--silent", "--ignore-existing", "--bun"}
+UV_FLAGS = {"--dev", "-q", "-v", "--quiet", "--verbose", "--no-sync", "--frozen", "--locked"}
+UVX_FLAGS = {"-q", "-v", "--quiet", "--verbose", "--isolated", "--no-cache"}
+# Steps of a chain that cannot change what a later step fetches, apart from the folder it runs in.
+HARMLESS = ("cd", "mkdir", "echo", "printf", "true")
 # Commands of these tools that fetch nothing named. Anything else before a verb may be the value of
 # an option or a word that changes where the verb applies.
 NPM_OTHERS = ("run", "run-script", "exec", "x", "dlx", "view", "info", "show", "test", "t", "start", "stop", "config", "c", "help", "search", "ls", "list",
@@ -68,6 +78,15 @@ CLONE_VALUES = {"-o", "-j", "--origin", "--depth", "--jobs", "--reference", "--r
 GITHUB = re.compile(r"^(?:https://(?:www\.)?github\.com/|ssh://git@github\.com/|git@github\.com:)([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", re.I)
 NPM_NAME = re.compile(r"^((?:@[a-z0-9~-][a-z0-9._~-]*/)?[a-z0-9~-][a-z0-9._~-]*)(?:@([\w.+-]+))?$", re.I)
 PIP_NAME = re.compile(r"^([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)(?:\[[\w., -]*\])?(?:==([\w.+!-]+))?$")
+# The ranges that can be resolved here. Anything else is left unchecked.
+NPM_RANGE = re.compile(r"^((?:@[a-z0-9~-][a-z0-9._~-]*/)?[a-z0-9~-][a-z0-9._~-]*)@([\^~]\d+(?:\.(?:\d+|[xX*])){0,2}|\d+(?:\.\d+)?|\d+(?:\.\d+)?\.[xX*]|\d+\.[xX*]\.[xX*])$", re.I)
+BOUND = r"(?:>=|<=|>|<)[ ]*\d+(?:\.\d+)*"
+PIP_RANGE = re.compile(r"^([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)(?:\[[\w., -]*\])?[ ]*(%s(?:[ ]*,[ ]*%s)*)$" % (BOUND, BOUND))
+PLAIN_RELEASE = re.compile(r"^\d+(?:\.\d+)*$")
+PRE_RELEASE = re.compile(r"\d[-_.]?(?:a|b|c|rc|alpha|beta|pre|preview)[-_.]?\d*(?![a-z])|dev", re.I)
+# A version of Node and of npm old enough that whoever installs has it or a later one.
+OLD_NODE = [20, 19, 0]
+OLD_NPM = [10, 0, 0]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -77,29 +96,45 @@ class Wanted:
     kind: str  # "npm", "pypi", "github" or "plugin"
     target: str
     unchecked: str = ""
+    # The versions asked for, when the command names no single one; the target is then only the name.
+    bounds: str = ""
+    # Set when a runner would use a program of this name already installed in the project.
+    local: str = ""
+    # The folder the command runs in, when earlier steps of a chain change it.
+    folder: str = ""
 
 
 def _unchecked(what: str, why: str) -> Wanted:
     return Wanted("", what, why)
 
 
-def _segments(command: str) -> Tuple[List[str], bool]:
-    """The commands of a shell line, and whether it substitutes the output of others into them."""
-    parts, current, quote, substituted = [], [], "", False
-    at = 0
+def _segments(command: str) -> Tuple[List[str], List[str], bool]:
+    """The commands of a shell line, what joins each to the one before, and whether it substitutes output."""
+    parts, joints, current, quote, substituted, joint = [], [], [], "", False, ""
+    at, escaped = 0, -1
     command = command.replace("\\\r\n", " ").replace("\\\n", " ")
+
+    def close() -> None:
+        nonlocal joint
+        if "".join(current).strip():
+            parts.append("".join(current))
+            joints.append(joint)
+            joint = ""
+        current.clear()
+
     while at < len(command):
         char = command[at]
         if char == "\\" and quote != "'":
             current.append(command[at : at + 2])
             at += 2
+            escaped = at
             continue
         if quote != "'" and (char == "`" or command.startswith("$(", at) or command.startswith("<(", at)):
             substituted = True
         if quote:
             if char == quote:
                 quote = ""
-        elif char == "#" and (not at or command[at - 1] in " \t\r\n;|&()"):
+        elif char == "#" and (not at or (at != escaped and command[at - 1] in " \t\n;|&()")):
             # A comment runs to the end of its line, and quotes inside it open nothing.
             end = command.find("\n", at)
             at = len(command) if end < 0 else end
@@ -107,14 +142,23 @@ def _segments(command: str) -> Tuple[List[str], bool]:
         elif char in "\"'":
             quote = char
         elif char in ";|\n()" or (char == "&" and command[at - 1 : at] not in (">", "<") and command[at + 1 : at + 2] != ">"):
-            parts.append("".join(current))
-            current = []
+            close()
+            joint += char
             at += 1
             continue
         current.append(char)
         at += 1
-    parts.append("".join(current))
-    return [p for p in parts if p.strip()], substituted
+    close()
+    return parts, joints, substituted
+
+
+def _unquoted(segment: str) -> str:
+    """The segment with what quotes and backslashes protect blanked out."""
+    return re.sub(r"\\.|'[^']*'?|\"(?:\\.|[^\"\\])*\"?", lambda m: "q" * len(m.group(0)), segment)
+
+
+# "demo>=2" without quotes is the name "demo" and a file to write to.
+GLUED = re.compile(r"(?<![\s&<>\d])[<>]|(?<=[^\s\d])\d+[<>]")
 
 
 def _words(segment: str) -> Optional[List[str]]:
@@ -164,45 +208,132 @@ def _verb(words: List[str], verbs, others, flags) -> Tuple[int, bool]:
     return -1, any(w in verbs for w in words[at:])
 
 
+def _npm_target(name: str, local: bool = False) -> Wanted:
+    ranged = NPM_RANGE.match(name)
+    if ranged and not ARCHIVE_FILE.search(name):
+        return Wanted("npm", ranged.group(1), bounds=ranged.group(2))
+    found = NPM_NAME.match(name)
+    if found and not ARCHIVE_FILE.search(name):
+        # With a version asked for, a runner may fetch although some version is installed.
+        return Wanted("npm", name, local=name if local and not found.group(2) else "")
+    return _unchecked(name, "not a package name with a version, tag or simple range: a path, file, address, alias or other range")
+
+
+def _runner(what: str, arguments: List[str], local: bool, throughout: bool = False) -> List[Wanted]:
+    """What a runner such as npx would fetch: the packages it is given, or the program it is to run.
+
+    With `throughout`, options after the program are still the runner's own, up to "--".
+    """
+    packages, plain, at = [], [], 0
+    refused = agreed = False
+    while at < len(arguments):
+        argument = arguments[at]
+        at += 1
+        if argument == "--":
+            plain.extend(arguments[at:])
+            break
+        if not argument.startswith("-"):
+            plain.append(argument)
+            if throughout:
+                continue
+            break
+        if argument in ("--no", "--no-install"):
+            refused = True
+        elif argument in ("-y", "--yes"):
+            agreed = True
+        elif argument in ("-p", "--package"):
+            packages.extend(arguments[at : at + 1])
+            at += 1
+        elif argument.startswith("--package="):
+            packages.append(argument.split("=", 1)[1])
+        elif argument not in RUNNER_FLAGS:
+            return [_unchecked(what, "%s with the option %s, which may change what is fetched or from where" % (what, argument.split("=")[0][:40]))]
+    if refused:
+        return [_unchecked(what, "%s told both to fetch and not to" % what)] if agreed else []
+    # What follows the program are its own arguments.
+    return [_npm_target(name, local) for name in packages or plain[:1]]
+
+
 def _npm(program: str, words: List[str]) -> List[Wanted]:
     rest = words[1:]
     if program == "yarn" and rest[:1] == ["global"]:
         rest = rest[1:]
-    at, unplaced = _verb(rest, NPM_VERBS, NPM_OTHERS, NPM_FLAGS)
+    first = next((i for i, w in enumerate(rest) if w not in NPM_FLAGS), len(rest))
+    verb = "".join(rest[first : first + 1])
+    if (program == "npm" and verb in ("exec", "x")) or (program == "bun" and verb == "x"):
+        return _runner("%s %s" % (program, verb), rest[first + 1 :], True, program == "npm")
+    if program in ("pnpm", "yarn") and verb == "dlx":
+        return _runner(program + " dlx", rest[first + 1 :], False)
+    verbs = BUN_VERBS if program == "bun" else NPM_VERBS
+    flags = NPM_FLAGS | {"-d"} if program == "bun" else NPM_FLAGS
+    at, unplaced = _verb(rest, verbs, NPM_OTHERS, flags)
     if unplaced:
         return [_unchecked(program, "options or words before the verb, which may change what is fetched or from where")]
     if at < 0:
         return []
     verb = rest[at]
-    names, why = _arguments(rest[:at] + rest[at + 1 :], NPM_FLAGS, "%s %s" % (program, verb))
+    names, why = _arguments(rest[:at] + rest[at + 1 :], flags, "%s %s" % (program, verb))
     if why:
         return [_unchecked(program + " " + verb, why)]
-    wanted = []
-    for name in names:
-        if NPM_NAME.match(name) and not ARCHIVE_FILE.search(name):
-            wanted.append(Wanted("npm", name))
-        else:
-            wanted.append(_unchecked(name, "not a package name with an exact version or tag: a path, file, address, alias or range"))
-    return wanted
+    return [_npm_target(name) for name in names]
 
 
-def _pip(words: List[str]) -> List[Wanted]:
-    at, unplaced = _verb(words, ("install",), PIP_OTHERS, PIP_FLAGS)
+def _pip_target(name: str) -> Wanted:
+    found = PIP_NAME.match(name)
+    if found and not ARCHIVE_FILE.search(name):
+        return Wanted("pypi", found.group(1) + ("==" + found.group(2) if found.group(2) else ""))
+    ranged = PIP_RANGE.match(name)
+    if ranged:
+        return Wanted("pypi", ranged.group(1), bounds=ranged.group(2).replace(" ", ""))
+    return _unchecked(name, "not a package name with an exact version or simple bounds: a path, address, file or other range")
+
+
+def _pip(words: List[str], flags=PIP_FLAGS, what: str = "pip install", verb: str = "install") -> List[Wanted]:
+    at, unplaced = _verb(words, (verb,), PIP_OTHERS, flags)
     if unplaced:
-        return [_unchecked("pip", "options or words before the verb, which may change what is fetched or from where")]
+        return [_unchecked(what.split()[0], "options or words before the verb, which may change what is fetched or from where")]
     if at < 0:
         return []
-    names, why = _arguments(words[:at] + words[at + 1 :], PIP_FLAGS, "pip install")
+    names, why = _arguments(words[:at] + words[at + 1 :], flags, what)
     if why:
-        return [_unchecked("pip install", why)]
+        return [_unchecked(what, why)]
+    return [_pip_target(name) for name in names]
+
+
+def _uvx(arguments: List[str]) -> List[Wanted]:
+    named, extra, at = "", [], 0
+    while at < len(arguments) and arguments[at].startswith("-"):
+        option, _, value = arguments[at].partition("=")
+        at += 1
+        if option in ("--from", "--with"):
+            if not value:
+                value, at = "".join(arguments[at : at + 1]), at + 1
+            if option == "--from":
+                named = value
+            else:
+                extra.append(value)
+        elif option not in UVX_FLAGS:
+            return [_unchecked("uvx", "uvx with the option %s, which may change what is fetched or from where" % option[:40])]
+    named = named or "".join(arguments[at : at + 1])
     wanted = []
-    for name in names:
-        found = PIP_NAME.match(name)
-        if found and not ARCHIVE_FILE.search(name):
-            wanted.append(Wanted("pypi", found.group(1) + ("==" + found.group(2) if found.group(2) else "")))
-        else:
-            wanted.append(_unchecked(name, "not a package name with an exact version: a path, address, file or range"))
+    for name in ([named] if named else []) + extra:
+        name, _, version = name.partition("@") if re.match(r"^[\w.\[\]-]+@[\w.+!-]+$", name) else (name, "", "")
+        wanted.append(_pip_target(name + ("==" + version if version and version != "latest" else "")))
     return wanted
+
+
+def _uv(words: List[str]) -> List[Wanted]:
+    rest = words[1:]
+    first = next((i for i, w in enumerate(rest) if w not in UV_FLAGS), len(rest))
+    command = "".join(rest[first : first + 1])
+    if command == "add":
+        names, why = _arguments(rest[:first] + rest[first + 1 :], UV_FLAGS, "uv add")
+        return [_unchecked("uv add", why)] if why else [_pip_target(name) for name in names]
+    if command == "pip":
+        return _pip(rest[first + 1 :], PIP_FLAGS, "uv pip install")
+    if rest[first : first + 1] and command.startswith("-") and ("add" in rest or "install" in rest):
+        return [_unchecked("uv", "options or words before the command, which may change what is fetched or from where")]
+    return []
 
 
 def _clone(words: List[str]) -> List[Wanted]:
@@ -262,6 +393,17 @@ def _plugin(words: List[str]) -> List[Wanted]:
     return [Wanted("plugin", name) for name in plain]
 
 
+def _pip_module(words: List[str]) -> int:
+    """Where the arguments of pip start when Python runs it as a module, also with "-m" grouped as in "-Im"."""
+    for at, word in enumerate(words):
+        found = re.match(r"^-[A-Za-z]*?m(pip)?$", word)
+        if found and found.group(1):
+            return at + 1
+        if found and words[at + 1 : at + 2] == ["pip"]:
+            return at + 2
+    return 0
+
+
 def _single(words: List[str]) -> List[Wanted]:
     """What one plain command would fetch."""
     assigned = 0
@@ -273,14 +415,18 @@ def _single(words: List[str]) -> List[Wanted]:
     program = _program(words[0])
     if program == "git":
         wanted = _clone(words)
-    elif program in ("npm", "pnpm", "yarn"):
+    elif program in ("npm", "pnpm", "yarn", "bun"):
         wanted = _npm(program, words)
+    elif program in ("npx", "bunx"):
+        wanted = _runner(program, words[1:], True)
+    elif program == "uvx":
+        wanted = _uvx(words[1:])
+    elif program == "uv":
+        wanted = _uv(words)
     elif PIP.match(program):
         wanted = _pip(words[1:])
-    elif PYTHON.match(program) and "-mpip" in words:
-        wanted = _pip(words[words.index("-mpip") + 1 :])
-    elif PYTHON.match(program) and "-m" in words and words[words.index("-m") + 1 :][:1] == ["pip"]:
-        wanted = _pip(words[words.index("-m") + 2 :])
+    elif PYTHON.match(program) and _pip_module(words):
+        wanted = _pip(words[_pip_module(words) :])
     elif program == "claude":
         wanted = _plugin(words)
     elif program in WRAPPERS and WORDS.search(" ".join(words[1:])):
@@ -292,20 +438,87 @@ def _single(words: List[str]) -> List[Wanted]:
     return wanted
 
 
-def recognize(command: str) -> List[Wanted]:
+def _installed(name: str, folder: str) -> bool:
+    """Whether a runner in `folder` would find `name` in the project and fetch nothing."""
+    for place in _folders(folder):
+        modules = os.path.join(place, "node_modules")
+        if os.path.isfile(os.path.join(modules, *name.split("/"), "package.json")):
+            return True
+        if "/" not in name and os.path.isfile(os.path.join(modules, ".bin", name)):
+            return True
+    return False
+
+
+def _step(words: Optional[List[str]], segment: str, folder: str, made: set, home: str, environment) -> Optional[str]:
+    """The folder after a harmless step of a chain, or nothing when the step may be more than that."""
+    if not words or words[0] not in HARMLESS or any(c in _unquoted(segment) for c in "<>"):
+        return None
+    program, arguments = words[0], words[1:]
+    # An option of printf, or "%n", sets a variable.
+    if program == "printf" and ((arguments[:1] and arguments[0].startswith("-") and arguments[0] != "--") or any("%n" in a for a in arguments)):
+        return None
+    if program in ("echo", "printf", "true"):
+        return folder
+    if program == "mkdir":
+        arguments = [a for a in arguments if a not in ("-p", "-v", "--")]
+    elif arguments[:1] == ["--"]:
+        arguments = arguments[1:]
+    if program == "cd" and not arguments:
+        arguments = ["~"]
+    if (program == "cd" and len(arguments) != 1) or any(a.startswith("-") or any(c in a for c in "$`*?[{") for a in arguments):
+        return None
+    places = []
+    for argument in arguments:
+        if argument == "~" or argument.startswith("~/"):
+            if not home:
+                return None
+            argument = home + argument[1:]
+        elif argument.startswith("~") or (program == "cd" and environment.get("CDPATH") and not argument.startswith((".", "/"))):
+            return None
+        if not os.path.isabs(argument) and not folder:
+            return None
+        places.append(os.path.normpath(os.path.join(folder, argument)))
+    if program == "mkdir":
+        for place in places:
+            made.update(_folders(place))
+        return folder
+    # A folder that is not there would leave the shell where it was.
+    return places[0] if places[0] in made or os.path.isdir(places[0]) else None
+
+
+def recognize(command: str, cwd: str = "", home: str = "", environment=None) -> List[Wanted]:
     """What a shell command would clone or install. Commands this does not understand give nothing."""
     if len(command) > MAX_COMMAND:
         return [_unchecked("command", "too long to read")] if WORDS.search(command) else []
-    segments, substituted = _segments(command)
+    segments, joints, substituted = _segments(command)
     parsed = [_words(s) for s in segments]
     if any(words is None and WORDS.search(segment) for words, segment in zip(parsed, segments)):
         return [_unchecked("command", "its quoting could not be read")]
     if substituted and WORDS.search(command):
         return [_unchecked("command", "it substitutes the output of other commands")]
-    found = [w for words in parsed if words for w in _single(words)]
-    if found and len(segments) > 1:
+    found, folder, made = [], cwd, set()
+    # Whether every step so far left the settings and what is installed alone.
+    clean, chained = True, False
+    for number, (segment, joint, words) in enumerate(zip(segments, joints, parsed)):
+        if number and joint.strip() not in ("", ";", "&&"):
+            # After "||", a pipe or a subshell the shell may not be where the steps above put it.
+            clean = False
+        wanted = _single(words) if words else []
+        if wanted and GLUED.search(_unquoted(segment)):
+            wanted = [_unchecked(_program(words[0]), "an unquoted < or > inside a word, which the shell reads as a file")]
+        # Only while the folder is known for certain does a program found there stay unfetched.
+        remote = [w for w in wanted if not (w.local and clean and folder and _installed(w.local, folder))]
+        if remote:
+            chained = chained or (number > 0 and not clean)
+            found.extend(dataclasses.replace(w, folder=folder if folder != cwd else "") for w in remote)
+        moved = None if wanted or not clean else _step(words, segment, folder, made, home, environment or {})
+        if moved is None:
+            clean = False
+        else:
+            folder = moved
+    if chained:
         # An earlier part may change the folder, the settings or what is installed.
-        return [_unchecked("chained command", "it fetches or installs as one of several commands; run that one alone to have it checked")]
+        return [_unchecked("chained command", "it fetches or installs after steps that may change what is fetched; run that one alone to have it checked")]
     return found
 
 
@@ -315,7 +528,7 @@ SETTINGS = (".npmrc", ".yarnrc", ".yarnrc.yml", "pnpm-workspace.yaml", "bunfig.t
             "setup.py", "setup.cfg", ".venv/pip.conf", "venv/pip.conf", ".venv/pip.ini", "venv/pip.ini")
 USER_SETTINGS = (".npmrc", ".yarnrc", ".yarnrc.yml", ".bunfig.toml", ".pip/pip.conf", ".config/pip/pip.conf", "Library/Application Support/pip/pip.conf",
                  "AppData/Roaming/pip/pip.ini", ".config/uv/uv.toml", ".config/pnpm/rc", "Library/Preferences/pnpm/rc", "AppData/Local/pnpm/config/rc")
-SYSTEM_SETTINGS = ("/etc/pip.conf", "/etc/xdg/pip/pip.conf", "/Library/Application Support/pip/pip.conf", "/etc/npmrc", "/usr/etc/npmrc",
+SYSTEM_SETTINGS = ("/etc/uv/uv.toml", "/etc/pip.conf", "/etc/xdg/pip/pip.conf", "/Library/Application Support/pip/pip.conf", "/etc/npmrc", "/usr/etc/npmrc",
                    "/usr/local/etc/npmrc", "/opt/homebrew/etc/npmrc")
 # Variables that name a settings file, and the kind of file each names.
 POINTERS = (("NPM_CONFIG_USERCONFIG", ".npmrc"), ("npm_config_userconfig", ".npmrc"), ("NPM_CONFIG_GLOBALCONFIG", ".npmrc"),
@@ -325,6 +538,11 @@ BELOW = (("XDG_CONFIG_HOME", "pip/pip.conf", "pip.conf"), ("XDG_CONFIG_HOME", "p
          ("PREFIX", "etc/npmrc", ".npmrc"))
 NPM_ENVIRONMENT = re.compile(r"^npm_config_(?:(@[\w.-]+):)?registry$", re.I)
 NPM_SERVERS = ("YARN_REGISTRY", "YARN_NPM_REGISTRY_SERVER", "COREPACK_NPM_REGISTRY", "BUN_CONFIG_REGISTRY", "PNPM_CONFIG_REGISTRY")
+UV_WORKSPACE = re.compile(r"^[ \t]*\[tool\.uv\.workspace\][ \t\r]*$(?:\n(?![ \t]*\[)[^\n]*)*?\n[ \t]*members[ \t]*=[ \t]*\[([^\]]*)\]", re.M)
+# A string of TOML, kept as it is, or a comment.
+TOML_COMMENT = re.compile(r"(\"(?:[^\"\\\n]|\\.)*\"|'[^'\n]*')|#[^\n]*")
+TAKEN_FROM_WORKSPACE = re.compile(r"\bworkspace[ \t]*=[ \t]*true\b")
+QUOTED_ITEM = re.compile(r"\"([^\"\n]*)\"|'([^'\n]*)'")
 PNPM_PACKAGES = re.compile(r"^[ \t]*-[ \t]*[\"']?([^\"'\n#!]+?)[\"']?[ \t\r]*$", re.M)
 MAX_MEMBERS = 500
 
@@ -402,6 +620,35 @@ def _members(cwd: str) -> set:
     return names
 
 
+def _uv_members(cwd: str) -> list:
+    """The manifests of the packages of any uv workspace around `cwd`."""
+    found = []
+    for folder in _folders(cwd):
+        manifest = os.path.join(folder, "pyproject.toml")
+        if not os.path.isfile(manifest):
+            continue
+        text = TOML_COMMENT.sub(lambda m: m.group(1) or "", _read(manifest, "pyproject.toml").text)
+        # A member saying that it takes a package from the workspace declares none.
+        said = TAKEN_FROM_WORKSPACE.sub("", text)
+        if "workspace" not in said or "uv" not in said:
+            continue
+        listed = UV_WORKSPACE.search(text)
+        members = QUOTED_ITEM.findall(listed.group(1)) if listed else []
+        if not members:
+            raise OSError("the members of a uv workspace could not be read")
+        for double, single in members[:50]:
+            pattern = double or single
+            if ".." in pattern or os.path.isabs(pattern):
+                raise OSError("a uv workspace member outside its folder")
+            tries = [pattern.replace("**", "*"), pattern.replace("**", "*/*")] if "**" in pattern else [pattern]
+            for attempt in tries:
+                for member in glob.iglob(os.path.join(glob.escape(folder), attempt, "pyproject.toml")):
+                    found.append(member)
+                    if len(found) > MAX_MEMBERS:
+                        raise OSError("too many workspace packages")
+    return found
+
+
 def private(wanted: Wanted, cwd: str, home: str, environment) -> str:
     """Why the name must not be sent, or nothing when it may be."""
     from lesus.private import PUBLIC_INDEX, PUBLIC_PREFIX, Plan
@@ -409,6 +656,9 @@ def private(wanted: Wanted, cwd: str, home: str, environment) -> str:
     plan = Plan()
     for source in _settings(cwd, home, environment):
         plan.read(source)
+    if wanted.kind == "pypi":
+        for member in _uv_members(cwd):
+            plan.read(_read(member, "pyproject.toml"))
     if wanted.kind == "npm":
         name = NPM_NAME.match(wanted.target).group(1)
         for variable, value in environment.items():
@@ -530,14 +780,113 @@ def _declared(entry: dict) -> list:
     return list(agents.analyze(Source(".claude-plugin/plugin.json", json.dumps(given))))
 
 
+def _numbers(version: str) -> Tuple[int, ...]:
+    numbers = [int(n) for n in version.split(".")]
+    return tuple(numbers + [0] * (8 - len(numbers)))
+
+
+def _within_npm(version: str, bounds: str) -> bool:
+    operator = bounds[0] if bounds[0] in "^~" else ""
+    given = []
+    for part in bounds[len(operator) :].split("."):
+        if not part.isdigit():
+            break
+        given.append(int(part))
+    low = tuple(given + [0] * (3 - len(given)))
+    if operator == "^":
+        # The first number that is not zero must stay; of zeros only, the last one given.
+        keep = next((i for i, n in enumerate(given) if n), len(given) - 1)
+    elif operator == "~":
+        keep = min(len(given), 2) - 1
+    else:
+        keep = len(given) - 1
+    mine = _numbers(version)[:3]
+    return mine >= low and mine[: keep + 1] == low[: keep + 1]
+
+
+def _within_pip(version: str, bounds: str) -> bool:
+    mine = _numbers(version)
+    for bound in bounds.split(","):
+        operator, number = re.match(r"^([<>]=?)(.*)$", bound).groups()
+        theirs = _numbers(number)
+        if not {">=": mine >= theirs, "<=": mine <= theirs, ">": mine > theirs, "<": mine < theirs}[operator]:
+            return False
+    return True
+
+
+def _any_engine(manifest: dict) -> bool:
+    """Whether the Node and npm still in use would take this version; npm passes over one they do not fit."""
+    engines = manifest.get("engines")
+    if not isinstance(engines, dict):
+        return True
+    for name, oldest in (("node", OLD_NODE), ("npm", OLD_NPM)):
+        needed = str(engines.get(name) or "*").strip()
+        if needed == "*":
+            continue
+        # Read as far as one alternative that is a plain lower bound old enough.
+        lows = re.findall(r"(?:\A|\|\|)[ \t]*>=[ \t]*v?(\d+(?:\.\d+){0,2})(?:\.[xX*])?[ \t]*(?=\|\||\Z)", needed)
+        if not any((list(_numbers(low)) + [0, 0])[:3] <= oldest for low in lows):
+            return False
+    return True
+
+
+def _this_python(needed) -> bool:
+    """Whether the Python running this guard fits what a file asks for, as far as is read here."""
+    for clause in str(needed or "").split(","):
+        clause = clause.strip()
+        low = re.match(r"^>=[ ]*(\d+(?:\.\d+){0,2})$", clause)
+        if low:
+            if _numbers(low.group(1))[:2] > _numbers("%d.%d" % sys.version_info[:2])[:2]:
+                return False
+        elif clause and not clause.startswith("!=") and not re.match(r"^<[ ]*4(?:\.0)*$", clause):
+            return False
+    return True
+
+
+def resolve(wanted: Wanted, fetch) -> str:
+    """The published version an install of this range would most likely take, or nothing."""
+    from lesus import package
+
+    spec = package.parse("%s:%s" % (wanted.kind, wanted.target))
+    metadata = json.loads(fetch(package.metadata_url(spec), package.MAX_METADATA))
+    if wanted.kind == "npm":
+        versions = metadata.get("versions") or {}
+        fit = [v for v in versions if re.match(r"^\d+\.\d+\.\d+$", v) and _within_npm(v, wanted.bounds)]
+        latest = (metadata.get("dist-tags") or {}).get("latest")
+        pool = [v for v in fit if not (versions[v] or {}).get("deprecated")]
+        # npm takes "latest" when it fits and nothing speaks against it. When something does, which version
+        # is installed depends on the installer, and so it does when every fitting version is deprecated.
+        if latest in fit:
+            best = latest if latest in pool else ""
+        else:
+            best = max(pool, key=_numbers, default="")
+        return best if best and _any_engine(versions[best] or {}) else ""
+    releases = metadata.get("releases") or {}
+    offered = {v: [f for f in files or [] if not f.get("yanked")] for v, files in releases.items()}
+    offered = {v: files for v, files in offered.items() if files}
+    fit = [v for v in offered if PLAIN_RELEASE.match(v) and v.count(".") < 8 and _within_pip(v, wanted.bounds)]
+    best = max(fit, key=_numbers, default="")
+    if not best or not any(_this_python(f.get("requires_python")) for f in offered[best]):
+        return ""
+    # A post release or one of a later epoch may be what pip takes, and neither is ordered here.
+    for version in offered:
+        if not PLAIN_RELEASE.match(version) and not PRE_RELEASE.search(version):
+            leading = re.match(r"v?\d+(?:\.\d+){0,7}", version)
+            if "!" in version or not leading or _numbers(leading.group(0).lstrip("v")) >= _numbers(best):
+                return ""
+    return best
+
+
 def look(wanted: Wanted, cwd: str, home: str, environment, **requests) -> Report:
     """Checks one target. `requests` replaces `fetch`, `get` and `send`, for tests."""
     from lesus import cli, github, package
 
     if wanted.unchecked:
         return Report(wanted.target, unchecked=wanted.unchecked)
+    cwd = wanted.folder or cwd
     try:
         target, kind, extra, caveat = wanted.target, wanted.kind, [], ""
+        named = wanted.target
         if kind == "plugin":
             folder, target, why, entry, refreshed = locate(wanted.target, home, environment)
             if why:
@@ -557,8 +906,15 @@ def look(wanted: Wanted, cwd: str, home: str, environment, **requests) -> Report
             why = private(checked, cwd, home, environment)
             if why:
                 return Report(wanted.target, unchecked="the name looks private and was not sent: " + why)
+            if wanted.bounds:
+                named = "%s %s" % (wanted.target, wanted.bounds)
+                version = resolve(wanted, requests.get("fetch") or package.download)
+                if not version:
+                    return Report(named, unchecked="no published version satisfies the range, or which one would be installed cannot be told")
+                spec += ("@" if kind == "npm" else "==") + version
+                named += " (resolved to %s)" % version
             findings, coverage, _ = package.investigate(spec, **requests)
-        return Report(wanted.target, extra + findings, coverage, caveat=caveat)
+        return Report(named, extra + findings, coverage, caveat=caveat)
     except Exception as error:  # whatever goes wrong, the user hears that nothing was checked
         return Report(wanted.target, unchecked="the check failed (%s)" % type(error).__name__)
 
@@ -593,7 +949,7 @@ def describe(reports: List[Report]) -> str:
 
 def judge(command: str, cwd: str, home: str, environment, **requests) -> str:
     """The question to ask before `command` runs, or nothing."""
-    wanted = recognize(command)
+    wanted = recognize(command, cwd, home, environment)
     if not wanted:
         return ""
     reports = [look(w, cwd, home, environment, **requests) for w in wanted[:MAX_TARGETS]]

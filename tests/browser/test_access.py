@@ -50,6 +50,18 @@ class Announcements(Demo):
         expect(self.page.locator("#explain-answer")).to_be_visible()
         expect(self.page.locator("#explain-send")).to_be_focused()
 
+    def test_the_footer_can_be_seen_at_the_end_of_the_page(self):
+        self.page.set_viewport_size({"width": 1280, "height": 900})
+        self.page.evaluate("scrollTo(0, document.body.scrollHeight)")
+        self.page.focus("footer a[href='#privacy']")
+        expect(self.page.locator("footer .wrap")).to_have_css("opacity", "1")
+
+    def test_the_privacy_link_of_the_footer_opens_a_closed_answer(self):
+        self.page.click("#privacy summary")
+        expect(self.page.locator("#privacy")).not_to_have_attribute("open", "")
+        self.page.click("footer a[href='#privacy']")
+        expect(self.page.locator("#privacy")).to_have_attribute("open", "")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,14 +3,14 @@
   "name": "io.github.jantursky/le-sus",
   "title": "Le Sus",
   "description": "Investigate untrusted code, packages and files without running or installing anything.",
-  "version": "1.9.1",
+  "version": "1.10.0",
   "repository": { "url": "https://github.com/jantursky/le-sus", "source": "github" },
   "websiteUrl": "https://le-sus.vercel.app",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "le-sus",
-      "version": "1.9.1",
+      "version": "1.10.0",
       "runtimeHint": "uvx",
       "packageArguments": [{ "type": "positional", "value": "--mcp" }],
       "transport": { "type": "stdio" }

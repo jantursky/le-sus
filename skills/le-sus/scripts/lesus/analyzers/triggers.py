@@ -4,7 +4,7 @@ import re
 from typing import Iterator, List, Optional, Tuple
 
 from ..model import FULL_TEXT, Finding, Source, printable
-from .common import finding, load_json, matches
+from .common import finding, load_json, matches, says
 
 LIFECYCLE = ("preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare")
 RISKY = re.compile(r"curl|wget|https?://|\bnode\s+-e\b|\bpython3?\s+-c\b|base64|powershell|\|\s*(?:ba)?sh\b", re.I)
@@ -76,6 +76,14 @@ PHP_COMMENTS = re.compile(r"^[ \t]*(?://|#(?!\[))(?![^\n]*\*/)[^\n]*", re.M)
 # A downloader that is called, not merely named: a library to link against is often called curl.
 SHELLED = (r"""\b(?:curl|wget)[ \t]+(?:-\w|--\w|["']?https?:)|\bpowershell(?:\.exe)?[ \t]+-"""
            r"""|(?:\bsystem|\bexec\w*|\bspawn|\bpopen|\brun|\bPopen|\bcheck_call|\bcheck_output|\bshell_exec|\bpassthru|\bsh\b|`)[^\n]{0,100}?\b(?:curl|wget|powershell)\b(?![-.])""")
+# Without one of these words the pattern of that language cannot match.
+SHELLED_WORDS = ("curl", "wget", "powershell")
+FETCH_WORDS = {
+    ".rs": ("Command::new", "reqwest", "ureq", "minreq", "attohttpc", "isahc", "hyper::", "TcpStream", "base64") + SHELLED_WORDS,
+    ".rb": ("Net::HTTP", "open-uri", "URI.open", "TCPSocket", "Base64", "unpack") + SHELLED_WORDS,
+    ".py": ("urlopen", "urlretrieve", "requests.", "httpx.", "http.client", "socket.socket", "b64decode", "b85decode", "b32decode") + SHELLED_WORDS,
+    ".php": ("curl_", "file_get_contents(", "fopen(", "copy(", "fsockopen", "base64_decode") + SHELLED_WORDS,
+}
 FETCHES = {
     ".rs": (SLASHES, re.compile(r"""Command::new\(\s*"(?:[^"\n]{0,200}/)?(?:curl|wget|nc|powershell|pwsh)(?:\.exe)?"|\b(?:reqwest|ureq|minreq|attohttpc|isahc)\b|\bhyper::|\bTcpStream\b|\bbase64\b|""" + SHELLED)),
     ".rb": (HASHES, re.compile(r"""\bNet::HTTP\b|\bopen-uri\b|\bURI\.open\b|\bTCPSocket\b|\bBase64\b|\bunpack1?\(\s*['"]m|""" + SHELLED)),
@@ -346,10 +354,10 @@ def _workflow(source: Source) -> Iterator[Finding]:
 
 def fetches(source: Source, language: str = "") -> Optional[int]:
     """Where a file first fetches or decodes something, read as `language` or by its own extension."""
-    hook = FETCHES.get(language or posixpath.splitext(source.code_name)[1])
-    if hook is None:
+    language = language or posixpath.splitext(source.code_name)[1]
+    if language not in FETCHES or not says(source.text, FETCH_WORDS[language]):
         return None
-    comments, pattern = hook
+    comments, pattern = FETCHES[language]
     found = pattern.search(comments.sub(lambda m: " " * len(m.group(0)), source.text))
     return found.start() if found else None
 
