@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-05
+
 ### Added
 
 - Python package `le-sus` with the commands `le-sus` and `le-sus-mcp`, for `uvx` and `pipx`; `le-sus --mcp` starts the MCP server.

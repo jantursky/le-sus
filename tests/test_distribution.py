@@ -3,7 +3,9 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
+import zipfile
 import tempfile
 import unittest
 from unittest import mock
@@ -19,7 +21,7 @@ import run as action  # noqa: E402
 from lesus import cli, entry  # noqa: E402
 
 LOADER = "fetch(u).then(r => r.text()).then(t => eval(t));\n"
-VERSIONED = (release.CODE, ".claude-plugin/plugin.json", "guard/.claude-plugin/plugin.json", "skills/le-sus/SKILL.md", "server.json", "CHANGELOG.md")
+VERSIONED = (release.CODE, ".claude-plugin/plugin.json", "guard/.claude-plugin/plugin.json", "skills/le-sus/SKILL.md", "server.json", "README.md", "CHANGELOG.md")
 
 
 def read(*path):
@@ -89,9 +91,11 @@ class Listing(unittest.TestCase):
 class Commands(unittest.TestCase):
     def test_the_current_folder_is_not_imported_from(self):
         here = os.getcwd()
-        with mock.patch.object(sys, "path", ["", ".", here, os.path.join(here, "."), ROOT + "-other"]), mock.patch.object(sys, "dont_write_bytecode", False):
+        inside, installed = os.path.join(here, "src"), os.path.join(here, ".venv", "site-packages")
+        paths = ["", ".", here, os.path.join(here, "."), inside, installed, ROOT + "-other"]
+        with mock.patch.object(sys, "path", paths), mock.patch.object(sys, "dont_write_bytecode", False), mock.patch.dict(os.environ, {"PYTHONPATH": "src"}):
             entry.isolate()
-            self.assertEqual(sys.path, [ROOT + "-other"])
+            self.assertEqual(sys.path, [installed, ROOT + "-other"])
 
     def test_mcp_takes_nothing_else(self):
         for arguments in (["--mcp", "."], ["--mcp", "--online"], [".", "--mcp"]):
@@ -156,10 +160,54 @@ class Action(Case):
         self.addCleanup(os.chdir, here)
         self.assertEqual(self.scan("--version")[0], 0)
 
+    def test_a_file_is_the_only_place_its_findings_point_at(self):
+        self.write("dist/setup.js", "module.exports = 1;\n")
+        with zipfile.ZipFile(os.path.join(self.root, "dist", "p.zip"), "w") as archive:
+            archive.writestr("setup.js", LOADER)
+            archive.writestr("p.zip", LOADER)
+        code, paths = self.scan(os.path.join(self.root, "dist", "p.zip"))
+        self.assertEqual(code, 2)
+        self.assertEqual(set(paths), {"dist/p.zip"})
+
+    def test_a_file_in_a_dot_folder(self):
+        self.write(".github/x.js", LOADER)
+        self.assertEqual(set(self.scan(os.path.join(self.root, ".github", "x.js"))[1]), {".github/x.js"})
+
+    def test_a_folder_that_looks_like_the_marker(self):
+        self.write("sub/unsafe-path/x.js", LOADER)
+        self.assertEqual(set(self.scan(os.path.join(self.root, "sub"))[1]), {"sub/unsafe-path/x.js"})
+
+    def test_a_linked_path_does_not_pass(self):
+        self.write("quiet/index.js", "module.exports = 1;\n")
+        try:
+            os.symlink(os.path.join(self.root, "quiet"), os.path.join(self.root, "vendor"), target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("links cannot be made here")
+        self.assertEqual(self.scan(os.path.join(self.root, "vendor"))[0], 64)
+        self.assertEqual(self.scan(os.path.join(self.root, "vendor", "index.js"))[0], 64)
+
+    def test_every_python_of_the_action_is_isolated(self):
+        calls = [line.strip() for line in read("action.yml").splitlines() if '"$python"' in line]
+        self.assertEqual(len(calls), 2)
+        for line in calls:
+            self.assertTrue(line.startswith('"$python" -I '), line)
+
+    @unittest.skipIf(os.name == "nt", "needs a POSIX shell")
+    def test_the_step_runs_nothing_from_the_checkout(self):
+        step = read("action.yml").split("      run: |\n", 1)[1].split("    - if:", 1)[0]
+        for name in ("linecache.py", "json.py", "encodings_extra.py", "warnings.py", "lesus.py", "tempfile.py"):
+            self.write(name, "open(__file__ + '.ran', 'w').close()\n")
+        environment = dict(os.environ, GITHUB_ACTION_PATH=ROOT, GITHUB_WORKSPACE=self.root, RUNNER_TEMP=self.temp,
+                           GITHUB_OUTPUT=os.path.join(self.temp, "step"), LE_SUS_PATH=".", LE_SUS_FAIL_ON="high")
+        environment.pop("PYTHONPATH", None)
+        done = subprocess.run(["bash", "-eo", "pipefail", "-c", step], cwd=self.root, env=environment, capture_output=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([n for n in os.listdir(self.root) if n.endswith(".ran")], [])
+
     def test_inputs_reach_the_shell_only_through_the_environment(self):
         for line in read("action.yml").splitlines():
             if "${{ inputs." in line:
-                self.assertRegex(line, r"^\s+(LE_SUS_\w+: |if: )")
+                self.assertRegex(line, r"^\s+(LE_SUS_\w+: |if: |category: )")
 
 
 if __name__ == "__main__":

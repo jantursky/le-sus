@@ -1,10 +1,12 @@
 name: Release
 
-# A version tag publishes to PyPI, GitHub releases and the MCP registry. Starting the workflow by
-# hand publishes a release candidate of the current version to TestPyPI and nothing else.
+# A version tag publishes to PyPI, GitHub releases and the MCP registry. A push to a branch named
+# release-candidate/..., or starting the workflow by hand, publishes a candidate of the current
+# version to TestPyPI and nothing else.
 # No token is stored: PyPI, TestPyPI and the MCP registry trust this workflow through OIDC.
 on:
   push:
+    branches: ["release-candidate/**"]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -39,10 +41,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - if: github.event_name == 'workflow_dispatch'
+      - if: github.ref_type != 'tag'
         run: python3 .github/release.py candidate "$GITHUB_RUN_NUMBER"
       - run: python -m pip install build==1.6.1
       - run: python -m build
+        env:
+          PIP_CONSTRAINT: ${{ github.workspace }}/.github/build-constraints.txt
       - run: |
           python -m venv "$RUNNER_TEMP/installed"
           "$RUNNER_TEMP/installed/bin/pip" install --no-deps dist/*.whl
@@ -54,7 +58,7 @@ jobs:
           if-no-files-found: error
 
   testpypi:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.ref_type == 'branch'
     needs: build
     runs-on: ubuntu-24.04
     environment: testpypi

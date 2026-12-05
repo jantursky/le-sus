@@ -1,10 +1,10 @@
 """The commands of the installed package.
 
-The scripts of a checkout are run with `python3 -I`. Installed commands do not get that flag, so a
-path that stands for the current folder, as an empty entry of PYTHONPATH does, is dropped before the
-scanner loads anything else. Only modules every interpreter has loaded by now are imported here.
-This package itself is found before that: a PYTHONPATH naming a folder with another `lesus` in it
-decides which one runs.
+The scripts of a checkout are run with `python3 -I`. Installed commands do not get that flag, so the
+current folder, and what PYTHONPATH names inside it, is taken off the import path before the scanner
+loads anything else. This cannot undo what happened before: Python and the command's own script load
+`sitecustomize`, `re` and this package first, so a PYTHONPATH that reaches into an untrusted folder
+lets that folder run code.
 """
 import os
 import sys
@@ -12,8 +12,15 @@ import sys
 
 def isolate() -> None:
     sys.dont_write_bytecode = True
-    here = os.path.normcase(os.path.realpath(os.getcwd()))
-    sys.path[:] = [p for p in sys.path if p and os.path.normcase(os.path.realpath(p)) != here]
+
+    def real(path: str) -> str:
+        return os.path.normcase(os.path.realpath(path))
+
+    here = real(os.getcwd())
+    inside = os.path.join(here, "")
+    # Only what PYTHONPATH adds: an environment installed below the current folder must keep working.
+    named = {real(p) for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p}
+    sys.path[:] = [p for p in sys.path if p and real(p) != here and not (real(p) in named and real(p).startswith(inside))]
 
 
 def scan() -> int:

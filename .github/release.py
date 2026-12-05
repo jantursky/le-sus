@@ -31,6 +31,8 @@ def declared(root: str = ROOT) -> dict:
     found["server.json"] = server["version"]
     for number, package in enumerate(server["packages"]):
         found["server.json packages[%d]" % number] = package["version"]
+    used = re.search(r"uses: jantursky/le-sus@v(\S+)", _text(root, "README.md"))
+    found["README.md action example"] = used.group(1) if used else ""
     return found
 
 

@@ -45,6 +45,9 @@ def _result(finding: Finding, index: int) -> dict:
     if finding.line:
         location["region"] = {"startLine": finding.line}
     text = "%s: %s" % (finding.title, finding.evidence) if finding.evidence else finding.title
+    properties = {"severity": finding.severity, "new": finding.new}
+    if location["artifactLocation"]["uri"].startswith("unsafe-path/") and not finding.path.startswith("unsafe-path/"):
+        properties["unsafePath"] = True
     return {
         "ruleId": finding.rule,
         "ruleIndex": index,
@@ -52,7 +55,7 @@ def _result(finding: Finding, index: int) -> dict:
         "message": {"text": _message(text)},
         "locations": [{"physicalLocation": location}],
         "partialFingerprints": {"leSus/v1": fingerprint(finding)},
-        "properties": {"severity": finding.severity, "new": finding.new},
+        "properties": properties,
     }
 
 

@@ -1,0 +1,2 @@
+# What builds a released package. Raise deliberately.
+setuptools==84.2.1

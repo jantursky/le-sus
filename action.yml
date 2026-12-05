@@ -16,6 +16,10 @@ inputs:
     description: Upload the report to code scanning. Needs the permission security-events write.
     default: "true"
 
+  category:
+    description: Code scanning category of the report; give each of several scans in one workflow its own.
+    default: le-sus
+
 outputs:
   sarif:
     description: Path of the SARIF report.
@@ -34,13 +38,14 @@ runs:
         LE_SUS_FAIL_ON: ${{ inputs.fail-on }}
       run: |
         python=python3
-        "$python" -c "" 2>/dev/null || python=python
+        # -I also here: without it Python 3.13 imports modules from the checkout even for an empty command.
+        "$python" -I -c "" 2>/dev/null || python=python
         "$python" -I "$GITHUB_ACTION_PATH/action/run.py"
     - if: ${{ !cancelled() && inputs.upload-sarif == 'true' && steps.scan.outputs.sarif != '' }}
       uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
       with:
         sarif_file: ${{ steps.scan.outputs.sarif }}
-        category: le-sus
+        category: ${{ inputs.category }}
     - if: ${{ !cancelled() }}
       shell: bash
       env:

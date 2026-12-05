@@ -1,6 +1,6 @@
 {
   "name": "le-sus",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Investigate an untrusted repository, folder, file or archive without running or installing anything.",
   "author": { "name": "Jan Tursky" },
   "homepage": "https://github.com/jantursky/le-sus",

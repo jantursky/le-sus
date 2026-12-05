@@ -27,11 +27,18 @@ Every finding names a file, and the report states what was not analyzed.
 
 ```sh
 uvx le-sus path/to/target
-pipx run le-sus npm:left-pad
-pipx install le-sus
 ```
 
-Installed this way, `le-sus` is the scanner of `le_sus.py` with the same options and exit codes, and `le-sus-mcp` or `le-sus --mcp` is the MCP server. The commands import nothing from the folder you run them in. `python3 -I` gives one guarantee more: if your `PYTHONPATH` names that folder, a planted `lesus` package there runs instead of the installed one, so unset it or run from elsewhere.
+or install it once:
+
+```sh
+pipx install le-sus
+le-sus npm:left-pad
+```
+
+Do not use `pipx run` for it: that can start a program of the same name from a `__pypackages__` folder in the directory you are in.
+
+Installed this way, `le-sus` is the scanner of `le_sus.py` with the same options and exit codes, and `le-sus-mcp` or `le-sus --mcp` is the MCP server. The commands themselves import nothing from the folder you run them in. One thing they cannot guard against, and `python3 -I` does: if your `PYTHONPATH` names that folder or one inside it, Python runs code from there before the scanner starts, and what it then reports means nothing. Unset `PYTHONPATH` before you look at something untrusted.
 
 ### As a skill
 
@@ -189,13 +196,15 @@ permissions:
   security-events: write
 steps:
   - uses: actions/checkout@v7
+    with:
+      persist-credentials: false
   - uses: jantursky/le-sus@v1.9.0
     with:
       path: "."
       fail-on: high
 ```
 
-`upload-sarif: "false"` skips the upload and needs no `security-events` permission; pull requests from forks get none. A job with an incomplete scan fails too. The scanner comes from the tag you name, never from the checkout, and nothing in the scanned path is installed or run.
+`upload-sarif: "false"` skips the upload and needs no `security-events` permission; pull requests from forks get none, and a private repository also needs `actions: read`. Without `persist-credentials: false`, the credential settings that checkout writes into `.git/config` are reported. A job with an incomplete scan fails too, and so does a `path` that leads through a link. Several scans in one workflow need a `category` each. The scanner comes from the tag you name, never from the checkout, and nothing in the scanned path is installed or run.
 
 Without the action:
 
