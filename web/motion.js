@@ -54,6 +54,18 @@ export function copyButtons() {
   }
 }
 
+// Stops what loops for decoration, until resumed or the tab is closed. Where the system asks for reduced
+// motion nothing loops, so there is nothing to offer.
+export function motionSwitch(button, changed) {
+  button.hidden = STILL;
+  button.addEventListener("click", () => {
+    const on = button.getAttribute("aria-pressed") !== "true";
+    button.setAttribute("aria-pressed", String(on));
+    document.documentElement.classList.toggle("still", on);
+    changed(on);
+  });
+}
+
 // Light, dark or whatever the system says. The choice lasts as long as the tab: the page stores nothing.
 export function themeSwitch(box) {
   const root = document.documentElement;

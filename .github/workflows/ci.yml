@@ -23,3 +23,21 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m unittest discover -s tests -b
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install -r tests/browser/requirements.txt
+      - run: playwright install --with-deps chromium
+      # The runtime and libraries the page takes from the CDN, so a run seldom depends on it.
+      - uses: actions/cache@v6
+        with:
+          path: tests/browser/.cache
+          key: cdn-${{ hashFiles('web/worker.js', 'web/explain.js', 'web/index.html') }}
+          restore-keys: cdn-
+      - run: python -m unittest discover -s tests/browser -v

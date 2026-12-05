@@ -9,6 +9,14 @@ const ALARMS = new Set(["eval", "exec", "rm -rf", "red flag", "warning", "| sh",
 const CLEAR = ".links, .brand, .statement h1, .statement p, .drop, .stage, .proof, .entity, .verdict, .tagline p, .route";
 const any = (list) => list[Math.floor(Math.random() * list.length)];
 const STILL = matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Every backdrop on the page stops and starts together.
+const painters = new Set();
+let held = false;
+
+export function hold(on) {
+  held = on;
+  for (const run of painters) run();
+}
 
 export function backdrop(host) {
   const canvas = document.createElement("canvas");
@@ -141,9 +149,10 @@ export function backdrop(host) {
   // Runs only while someone can see it.
   function run() {
     cancelAnimationFrame(frame);
-    if (!STILL && seen && !document.hidden) frame = requestAnimationFrame(tick);
+    if (!STILL && !held && seen && !document.hidden) frame = requestAnimationFrame(tick);
   }
 
+  painters.add(run);
   new ResizeObserver(size).observe(host);
   new IntersectionObserver(([entry]) => {
     seen = entry.isIntersecting;

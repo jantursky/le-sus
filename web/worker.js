@@ -1,12 +1,8 @@
 // Runs the Python scanner off the main thread. Files live only in this worker's memory.
+import { SKIPPED, isArchive, limitFor } from "./limits.js";
+
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.mjs";
 const WORK = "/work";
-const MAX_FILE = 2 * 1024 * 1024;
-const MAX_BINARY = 12 * 1024 * 1024;
-const MAX_LOCKFILE = 20 * 1024 * 1024;
-const LOCKFILE = /(?:^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/i;
-const BINARY = /\.(pdf|docx?|docm|dot[xm]?|xls[xmb]?|xlam|xlt[mx]|ppt[xm]?|pps[xm]|potm|ppam|rtf|png|jpe?g|gif|webp|bmp)$/i;
-const limitFor = (path) => (BINARY.test(path) ? MAX_BINARY : LOCKFILE.test(path) ? MAX_LOCKFILE : MAX_FILE);
 const MAX_TOTAL = 150 * 1024 * 1024;
 const MAX_METADATA = 150 * 1024 * 1024;
 const MAX_ARTIFACT = 60 * 1024 * 1024;
@@ -15,8 +11,6 @@ const REPOSITORY_TIME = 180000;
 const REQUEST_TIME = 30000;
 const ARCHIVE_TIME = 180000;
 const FOLLOW_ROUNDS = 10;
-const SKIPPED = new Set(["node_modules", ".venv", "venv", "__pycache__", ".next", ".codegraph"]);
-const ARCHIVE = /\.(zip|whl|egg|tar|tar\.gz|tgz|tar\.bz2|tar\.xz)$/i;
 
 let engine;
 
@@ -67,7 +61,7 @@ function split(path) {
 async function write(FS, parts, file, used) {
   // Oversized files are only reported, so their content is never read.
   const limit = limitFor(parts.at(-1));
-  const oversized = file.size > limit && !ARCHIVE.test(parts.at(-1));
+  const oversized = file.size > limit && !isArchive(parts.at(-1));
   used.bytes += oversized ? limit : file.size;
   if (used.bytes > MAX_TOTAL) throw new Error("This is more than 150 MB. Use the command line for large targets.");
   const data = oversized ? new Uint8Array(limit + 1) : new Uint8Array(await file.arrayBuffer());
@@ -181,6 +175,17 @@ async function checkRepository(pyodide, bridge, target) {
 }
 
 self.onmessage = async ({ data }) => {
+  // The visitor looks about to scan something, so the runtime may as well be on its way.
+  if (data.warm) {
+    try {
+      await (engine ??= load());
+    } catch {
+      // Nothing was asked for yet, so there is nobody to tell.
+      engine = undefined;
+      self.postMessage({ type: "cold" });
+    }
+    return;
+  }
   try {
     engine ??= load();
     const pyodide = await engine;

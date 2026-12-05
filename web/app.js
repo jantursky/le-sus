@@ -1,12 +1,14 @@
 // Everything from a scanned target is placed with textContent, never as markup.
 import { appendix, assessed, explain, inquiry, payload, verify } from "./explain.js";
-import { backdrop } from "./field.js";
-import { copyButtons, smoothDetails, stickyHeader, themeSwitch, waiting } from "./motion.js";
+import { backdrop, hold } from "./field.js";
+import { SKIPPED } from "./limits.js";
+import { copyButtons, motionSwitch, smoothDetails, stickyHeader, themeSwitch, waiting } from "./motion.js";
 
 const $ = (id) => document.getElementById(id);
 const drop = $("drop");
 const stage = $("stage");
 const status = $("status");
+const problem = $("problem");
 const results = $("results");
 const VERDICTS = {
   "HIGH-RISK INDICATORS": ["high", "High risk indicators", "Do not run or install this until every high finding is explained."],
@@ -39,9 +41,10 @@ const MAX_FILES = 20000;
 const MAX_LISTED = 200000;
 const TOO_MANY = "This has too many files for the browser. Use the command line for large targets.";
 // Folders the scanner leaves out do not count against the limit; git objects are not analyzed either.
-const inDependencies = (path) => /^[^/]+\/(?:.*\/)?(?:node_modules|\.venv|venv|__pycache__|\.next|\.codegraph)\/|(?:^|\/)\.git\/objects\//.test(path);
+const inDependencies = (path) => path.split("/").slice(1, -1).some((part) => SKIPPED.has(part)) || /(?:^|\/)\.git\/objects\//.test(path);
 
 let worker;
+let warm = false;
 let busy = false;
 let markdown = "";
 let connections = { files: [], links: [] };
@@ -63,16 +66,27 @@ backdrop($("story"));
 smoothDetails();
 copyButtons();
 themeSwitch($("theme"));
+let paused = false;
+motionSwitch($("motion"), (on) => {
+  paused = on;
+  hold(on);
+});
 stickyHeader($("bar"), $("top-mark"), results);
 let asking;
 
 function start() {
+  warm = false;
   worker = new Worker("worker.js", { type: "module" });
   worker.onmessage = ({ data }) => {
-    if (data.type === "scanning") $("stage-title").textContent = `Inspecting ${label}`;
-    if (data.type === "progress") $("stage-title").textContent = data.text;
+    if (data.type === "scanning") headline(`Inspecting ${label}`);
+    if (data.type === "progress") headline(data.text);
     if (data.type === "done") settle(data);
     if (data.type === "failed") fail(data.message);
+    // A browser may remember a failed import for as long as the worker lives, so the next try gets a new one.
+    if (data.type === "cold" && !busy) {
+      worker.terminate();
+      start();
+    }
   };
   worker.onerror = () => {
     // Restarted by the next scan, so a worker that cannot load does not loop.
@@ -82,17 +96,52 @@ function start() {
   };
 }
 
+let telling;
+
+// Emptied first, so that the same words twice are still news.
+function announce(text) {
+  clearTimeout(telling);
+  $("live").textContent = "";
+  telling = setTimeout(() => ($("live").textContent = text), 50);
+}
+
+function headline(text) {
+  $("stage-title").textContent = text;
+  announce(text);
+}
+
+// Loads the runtime ahead of the scan, once somebody reaches for the intake. Reading alone fetches nothing.
+function warmUp() {
+  if (warm) return;
+  if (!worker) start();
+  warm = true;
+  worker.postMessage({ warm: true });
+}
+
 function say(text) {
   status.textContent = text;
   status.hidden = !text;
-  status.classList.remove("error");
+  problem.textContent = "";
+  if (text) announce(text);
 }
 
 function fail(message) {
+  const watching = !stage.hidden;
   busy = false;
   rest();
-  say(message);
-  status.classList.add("error");
+  // The message sits by the intake, which a report on screen would hide.
+  results.hidden = true;
+  document.body.classList.remove("reported");
+  say("");
+  announce("");
+  problem.textContent = message;
+  if (watching) offerAgain();
+}
+
+// After a scan that ended without a report, focus returns to where the next one starts.
+function offerAgain() {
+  const named = $("tab-package").getAttribute("aria-selected") === "true";
+  $(named ? "package" : "choose-file").focus({ preventScroll: true });
 }
 
 // The intake and the stage share the middle of the screen.
@@ -115,6 +164,8 @@ function perform() {
     return item;
   }));
   scrollTo({ top: 0 });
+  // Whatever started the scan is hidden now.
+  stage.focus({ preventScroll: true });
   const cells = [...$("checks").children];
   let step = 0;
   const move = () => {
@@ -134,7 +185,8 @@ function perform() {
   };
   clearInterval(sweep);
   move();
-  sweep = setInterval(move, 420);
+  // The monocle rests while motion is paused.
+  sweep = setInterval(() => paused || move(), 420);
 }
 
 // Lets the monocle finish its round, marks the families that matched, then shows the report.
@@ -219,6 +271,7 @@ function finish({ report, markdown: text, context, related }) {
   );
   results.hidden = false;
   document.body.classList.add("reported");
+  announce(`Verdict: ${title}. ${plural(report.findings.length, "finding")}.`);
   $("verdict-title").focus({ preventScroll: true });
   scrollTo({ top: 0 });
 }
@@ -341,6 +394,8 @@ function narrow() {
   for (const button of $("filters").children) button.setAttribute("aria-pressed", String(button.dataset.family === String(chosen.family) && chosen.path === null && chosen.severity === null));
   for (const button of $("counts").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.severity === chosen.severity));
   for (const button of $("files").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.path === chosen.path));
+  const all = [...$("findings").querySelectorAll(".finding")];
+  announce(`${all.filter((item) => !item.hidden).length} of ${plural(all.length, "finding")} shown.`);
 }
 
 function choice(className, text, onClick) {
@@ -449,7 +504,19 @@ function tell(text, error = false) {
   $("explain-status").classList.toggle("error", error);
   $("explain-send").hidden = Boolean(asking);
   $("verify-send").hidden = Boolean(asking);
-  if (!asking) progress.end();
+  if (asking) return;
+  const waited = $("wait").contains(document.activeElement);
+  // The wait sits after the button that started it.
+  const button = $("wait").previousElementSibling;
+  progress.end();
+  if (waited) button?.focus({ preventScroll: true });
+}
+
+// The button that was pressed is hidden during the wait; the way out takes its place.
+function follow(button, title, detail) {
+  const held = [button, document.body].includes(document.activeElement);
+  progress.begin(button, title, detail);
+  if (held) $("explain-stop").focus({ preventScroll: true });
 }
 
 // A usual explanation is about this long; it only paces the bar.
@@ -465,7 +532,7 @@ $("explain-form").addEventListener("submit", async (event) => {
   const request = (asking = new AbortController());
   const answer = $("explain-answer");
   tell("");
-  progress.begin($("explain-send"), "Sending to api.anthropic.com", `${plural(payload(scanned).findings.length, "finding")} with masked quotes. This can take a minute.`);
+  follow($("explain-send"), "Sending to api.anthropic.com", `${plural(payload(scanned).findings.length, "finding")} with masked quotes. This can take a minute.`);
   try {
     const note = await explain({
       key,
@@ -556,7 +623,7 @@ $("verify-send").addEventListener("click", async () => {
     sent.other_findings.length && `${plural(sent.other_findings.length, "other finding")} listed`,
     related?.files.length && plural(related.files.length, "connected file"),
   ].filter(Boolean).join(", ");
-  progress.begin($("verify-send"), "Sending to api.anthropic.com", `${along}. This can take a minute.`);
+  follow($("verify-send"), "Sending to api.anthropic.com", `${along}. This can take a minute.`);
   try {
     const result = await verify({
       key, report: scanned, context: snippets, related, signal: request.signal,
@@ -605,7 +672,7 @@ function launch(message, listed, waiting) {
   say("");
   names = listed;
   started = performance.now();
-  $("stage-title").textContent = waiting;
+  headline(waiting);
   perform();
   if (!worker) start();
   worker.postMessage(message);
@@ -683,6 +750,11 @@ async function walk(entry, prefix, found) {
   }
 }
 
+drop.addEventListener("focusin", warmUp);
+drop.addEventListener("click", warmUp);
+// A finger that starts to scroll over the intake is not reaching for it.
+drop.addEventListener("pointerenter", (event) => event.pointerType !== "touch" && warmUp());
+
 // The whole window is the drop target.
 let depth = 0;
 const carriesFiles = (event) => event.dataTransfer?.types.includes("Files");
@@ -698,6 +770,7 @@ function hover(on, count = 0) {
 window.addEventListener("dragenter", (event) => {
   if (!carriesFiles(event) || busy) return;
   event.preventDefault();
+  warmUp();
   depth += 1;
   hover(true, event.dataTransfer.items.length);
 });
@@ -785,6 +858,7 @@ $("cancel").addEventListener("click", () => {
   rest();
   start();
   say("Scan cancelled.");
+  offerAgain();
 });
 
 $("download").addEventListener("click", () => {

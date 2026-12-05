@@ -142,7 +142,18 @@ Optionally, Claude gives a second opinion: it explains the findings, or checks t
 python3 web/build.py --serve
 ```
 
-`vercel.json` builds it into `web/dist` and sets a content security policy. The page loads Pyodide, fonts and, only for an explanation, the Anthropic SDK from `cdn.jsdelivr.net`. It takes selections up to 150 MB.
+`vercel.json` builds it into `web/dist` and sets a content security policy. The page loads Pyodide, fonts and, only for an explanation, the Anthropic SDK from `cdn.jsdelivr.net`. It takes selections up to 150 MB. The scanner starts loading once you reach for the intake, decorative motion can be paused, and scans and filters are announced to screen readers.
+
+The page is tested in Chromium with [Playwright](https://playwright.dev/python/), which only these tests need. Registries, GitHub and Anthropic are simulated; Pyodide, fonts and the SDK come from `cdn.jsdelivr.net` and are kept in `tests/browser/.cache`.
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r tests/browser/requirements.txt
+.venv/bin/playwright install chromium
+.venv/bin/python -m unittest discover -s tests/browser
+```
+
+The size limits, archive types and skipped folders in `web/limits.js` come from the scanner. After changing them, run `python3 web/build.py --limits`.
 
 ## How it works
 

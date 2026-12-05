@@ -157,7 +157,9 @@ h1 { text-shadow: 0 0 24px var(--field); }
 .stage.done .meter i { width: 100%; animation: none; }
 @keyframes travel { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 .status { text-align: center; color: var(--sky); }
-.status.error { color: #000000; background: #ffffff; border: 2px solid #b3261e; border-radius: 4px; padding: 12px 16px; }
+.problem { text-align: center; color: #000000; background: #ffffff; border: 2px solid #b3261e; border-radius: 4px; padding: 12px 16px; }
+/* Stays in the page while empty, so that what is put into it later is announced. */
+.problem:empty { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
 
 /* With a report on screen the field shrinks to a strip that still takes files */
 .reported .field { min-height: 0; }
@@ -390,11 +392,19 @@ button.copy.copied { background: #1d6b3a; border-color: #1d6b3a; color: #ffffff;
 .faq details { border-top: 1px solid var(--rule); padding: 20px 0; }
 .faq summary { cursor: pointer; font-size: 18px; line-height: 28px; font-weight: 500; }
 .faq p { max-width: 680px; padding-top: 8px; color: var(--muted); }
-footer { background: var(--field); color: #ffffff; padding: 64px 0 32px; text-align: center; }
+footer { background: var(--field); color: #ffffff; padding: 64px 0 72px; text-align: center; }
 footer .wrap { display: grid; justify-items: center; gap: 24px; }
 .closing { font: 600 36px/40px var(--serif); text-wrap: balance; }
 footer button { background: #ffffff; border-color: #ffffff; color: #000000; }
 footer .links { justify-content: center; padding-top: 24px; }
+
+/* Pausing decorative motion */
+.motion { position: fixed; right: 16px; bottom: 16px; z-index: 15; width: 40px; height: 40px; display: grid; place-items: center; padding: 0; border-radius: 9999px; border-color: #8b93a5; background: #09234f; color: #ffffff; }
+.motion:hover { transform: none; }
+.motion svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.motion .play, .motion[aria-pressed="true"] .pause { display: none; }
+.motion[aria-pressed="true"] .play { display: inline; }
+.still .dragging .ants rect, .still .meter i, .still .wait-bar i::after, .still .wait-steps li.now::before, .still .tagline .chip::after, .still .route li::after { animation: none !important; }
 
 @media (max-height: 760px) and (min-width: 601px) {
   .intake, .drop-hint { display: none; }
@@ -472,7 +482,7 @@ footer .links { justify-content: center; padding-top: 24px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  * { animation: none !important; transition: none !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
   .lens, .wait-bar i::after { display: none; }
   .wait-steps li.now::before { animation: none; }
 }

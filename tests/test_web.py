@@ -158,22 +158,32 @@ class Surroundings(Case):
 
 
 class Limits(unittest.TestCase):
-    def test_the_page_reads_files_as_far_as_the_scanner_does(self):
-        with open(os.path.join(WEB, "worker.js"), encoding="utf-8") as handle:
-            script = handle.read()
+    def test_the_committed_file_is_the_generated_one(self):
+        with open(os.path.join(WEB, "limits.js"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), build.limits(), "run `python3 web/build.py --limits`")
+
+    def test_it_says_what_the_scanner_does(self):
+        script = build.limits()
         for name, value in (("MAX_FILE", walker.MAX_FILE), ("MAX_BINARY", formats.MAX_BINARY), ("MAX_LOCKFILE", walker.MAX_LOCKFILE)):
             self.assertIn("const %s = %d * 1024 * 1024;" % (name, value // 1024 // 1024), script)
-        pattern = re.compile(re.search(r"const LOCKFILE = /(.+)/i;", script).group(1).replace("\\/", "/"), re.I)
-        for name in LOCKFILES:
-            self.assertEqual(walker.limit("a/" + name), walker.MAX_LOCKFILE)
-            self.assertRegex("a/" + name, pattern)
-        self.assertNotRegex("a/not-yarn.lock", pattern)
+        lists = (("const BINARY = ", formats.LARGE), ("const LOCKFILES = ", LOCKFILES), ("const ARCHIVES = ", walker.ARCHIVES),
+                 ("const SKIPPED = new Set(", sorted(walker.SKIPPED_DIRS)))
+        for start, values in lists:
+            self.assertIn(start + json.dumps(list(values)), script)
 
-    def test_the_page_reads_every_archive_the_scanner_does(self):
-        with open(os.path.join(WEB, "worker.js"), encoding="utf-8") as handle:
-            pattern = re.search(r"const ARCHIVE = /(.+)/i;", handle.read()).group(1)
-        for suffix in walker.ARCHIVES:
-            self.assertRegex("name" + suffix, pattern)
+    def test_a_build_does_not_publish_an_edited_copy(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = os.path.join(temp, "dist")
+            build.build(out)
+            with open(os.path.join(out, "limits.js"), encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), build.limits())
+
+    def test_the_page_keeps_no_copy_of_its_own(self):
+        for name in ("worker.js", "app.js"):
+            with open(os.path.join(WEB, name), encoding="utf-8") as handle:
+                script = handle.read()
+            self.assertIn('from "./limits.js"', script)
+            self.assertNotRegex(script, r"node_modules|package-lock|tar\\\.gz|MAX_FILE =")
 
 
 class Connected(Case):

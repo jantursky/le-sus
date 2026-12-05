@@ -4,6 +4,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-05
+
+### Added
+
+- Browser demo: a control that pauses decorative motion.
+- Browser demo: scan stages, the verdict, errors and filter counts are announced to screen readers.
+- Browser tests with Playwright in a CI job of their own.
+
+### Changed
+
+- Browser demo: the scanner starts loading when the intake is focused, hovered or has a file dragged towards it.
+- Browser demo: size limits, archive types and skipped folders are generated from the scanner.
+
+### Fixed
+
+- Browser demo: keyboard focus is no longer lost when a scan starts, ends without a report or waits for Claude.
+- Browser demo: an error that arrives while a report is shown is now visible.
+- Browser demo: arrows and the cursor in the story section no longer move where the system asks for reduced motion.
+
 ## [1.6.0] - 2026-12-05
 
 ### Added

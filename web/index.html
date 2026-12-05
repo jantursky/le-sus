@@ -18,6 +18,9 @@
 <body>
   <a class="skip" href="#main">Skip to content</a>
 
+  <!-- News of a scan and of filters for screen readers. Outside every part that gets hidden. -->
+  <p id="live" class="unseen" role="status" aria-live="polite"></p>
+
   <i id="top-mark" class="top-mark" aria-hidden="true"></i>
   <nav id="bar" class="bar" aria-label="Main">
     <a class="brand" href="./"><img src="mark.svg" alt="" width="40" height="40"><span>Le Sus</span></a>
@@ -93,7 +96,7 @@
           </div>
         </section>
 
-        <section id="stage" class="stage" aria-label="Scan in progress" hidden>
+        <section id="stage" class="stage" aria-label="Scan in progress" tabindex="-1" hidden>
           <div class="stage-head">
             <p id="stage-title" class="stage-title"></p>
             <button id="cancel" type="button">Cancel scan</button>
@@ -106,7 +109,8 @@
           <div class="meter" aria-hidden="true"><i></i></div>
         </section>
 
-        <p id="status" class="status" role="status" aria-live="polite" hidden></p>
+        <p id="status" class="status" hidden></p>
+        <p id="problem" class="problem" role="alert"></p>
       </div>
 
       <ul class="proof">
@@ -297,6 +301,8 @@
       </div>
     </div>
   </footer>
+
+  <button id="motion" type="button" class="motion" aria-pressed="false" aria-label="Pause motion" title="Pause motion"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause" d="M9 6v12M15 6v12"></path><path class="play" d="M8 5l11 7-11 7z"></path></svg></button>
 
   <div id="veil" class="veil" aria-hidden="true" hidden><p>Release to inspect</p><span id="veil-count"></span></div>
   <script type="module" src="app.js"></script>
