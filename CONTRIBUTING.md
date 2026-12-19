@@ -19,7 +19,7 @@ python3 -m coverage run -m unittest discover -s tests -b
 python3 -m coverage report
 ```
 
-The report lists the missing lines of each file. Coverage data (`.coverage`, `htmlcov/`) is ignored by git and not committed. A coverage run is slower, so the timing test in `tests/test_noise.py` skips its time limit while a tracer is active.
+The report lists the missing lines of each file. Coverage data (`.coverage`, `htmlcov/`) is ignored by git and not committed. A coverage run is slower, so the timing test in `tests/test_noise.py` skips its time limit while coverage measures the run.
 
 ## Releasing
 
