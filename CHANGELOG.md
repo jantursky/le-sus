@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-19
+
 ### Added
 
 - CI measures statement coverage of the scanner and fails below the floor set in `.coveragerc` (93%, the measured baseline of 93.61% rounded down). Coverage is a test-only dependency; the scanner is unchanged.
