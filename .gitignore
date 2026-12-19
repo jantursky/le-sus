@@ -6,3 +6,5 @@ web/dist/
 .env*
 tests/browser/.cache/
 .venv/
+.coverage
+htmlcov/
