@@ -1,0 +1,11 @@
+# Statement coverage of the scanner package. CI and local runs read this file.
+# The floor is the measured baseline (93.61%) rounded down; see openspec/changes/gate-test-coverage/design.md.
+[run]
+source = skills/le-sus/scripts/lesus
+branch = False
+
+[report]
+show_missing = True
+skip_covered = False
+precision = 2
+fail_under = 93

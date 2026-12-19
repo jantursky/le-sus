@@ -1,5 +1,6 @@
 import glob
 import os
+import sys
 import time
 import unittest
 
@@ -125,7 +126,9 @@ class Bypasses(Noise):
         started = time.monotonic()
         self.severities("a.sh", "#!/bin/sh\n" + ("# %s\n" % RUN) * 20000, "LS105")
         self.severities("locale/he/a.json", '"' + '\\"' * 40000 + MARK, "LS101")
-        self.assertLess(time.monotonic() - started, 20)
+        # A coverage tracer slows the scan about twofold, so the time limit only applies to plain runs.
+        if sys.gettrace() is None:
+            self.assertLess(time.monotonic() - started, 20)
 
     def test_a_long_wrapped_translation_is_read_once(self):
         text = 'msgid "a"\nmsgstr ""\n' + ('"%s"\n' % MARK) * 20000
