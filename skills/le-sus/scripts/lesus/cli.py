@@ -6,7 +6,7 @@ import sys
 import time
 from typing import Dict, Iterable, List, Optional, Tuple
 
-from . import __version__, accept, follow, github, osv, package, progress, registry, report, sarif
+from . import __version__, accept, follow, github, osv, package, policy, progress, registry, report, sarif
 from .analyzers import agents, analyze, dependencies, triggers
 from .model import EXIT_CODES, FULL_TEXT, LOCKFILES, SEVERITIES, Coverage, Finding, Source, printable, verdict
 from .private import Plan
@@ -284,7 +284,8 @@ def _installed(parser, args) -> int:
     from . import inventory
 
     for option, given in (("a target", args.target is not None), ("--online", args.online), ("--against", args.against),
-                          ("--baseline", args.baseline is not None), ("--write-baseline", args.write_baseline is not None)):
+                          ("--baseline", args.baseline is not None), ("--write-baseline", args.write_baseline is not None),
+                          ("--policy", args.policy is not None)):
         if given:
             parser.error("--installed does not take %s" % option)
     if args.home is not None and not os.path.isdir(args.home):
@@ -346,6 +347,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--ignore", action="append", default=[], metavar="RULE[:PATTERN]", help="set aside findings of this rule, optionally only on paths matching the pattern; repeatable")
     parser.add_argument("--baseline", help="set aside the findings listed in this file, as long as their files are unchanged; it must lie outside the target")
     parser.add_argument("--write-baseline", help="write the findings of this scan to this new file outside the target")
+    parser.add_argument("--policy", help="apply the policy in this file: rules left out, severities changed, suppressions with an expiry date; it must lie outside the target")
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--mcp", action="store_true", help="serve the MCP protocol on stdin and stdout; takes nothing else")
     args = parser.parse_args(argv)
@@ -373,10 +375,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         # Mistakes in these must not cost a scan first.
         ignored = [accept.parse_ignore(value) for value in args.ignore]
-        for option, value in (("--baseline", args.baseline), ("--write-baseline", args.write_baseline), ("--output", args.output)):
+        for option, value in (("--baseline", args.baseline), ("--write-baseline", args.write_baseline), ("--output", args.output), ("--policy", args.policy)):
             if value == "":
                 raise accept.BadAcceptance("%s: needs a file name, got an empty value" % option)
         known = accept.load(args.baseline, local) if args.baseline else set()
+        policy_file = policy.load(args.policy, local) if args.policy else None
         if args.output:
             accept.writable("--output", args.output)
         if args.write_baseline:
@@ -388,7 +391,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("le-sus: %s" % error, file=sys.stderr)
         return 64
     try:
-        summary = repository = None
+        summary = repository = outcome = None
         shown = args.target
         with progress.shown(sys.stderr):
             if named:
@@ -399,15 +402,23 @@ def main(argv: Optional[List[str]] = None) -> int:
             else:
                 findings, coverage = investigate(args.target, args.online)
                 shown = os.path.abspath(args.target)
-        accepted = None
+        if policy_file:
+            outcome = policy.apply(findings, policy_file)
+            findings = outcome.findings
+        accepted = list(outcome.accepted) if outcome else None
         if ignored or args.baseline:
             if args.write_baseline:
                 # What an earlier baseline holds goes into the new one; what an option ignores does not.
                 judged = accept.apply(findings, coverage, ignored, set())[0]
-            findings, accepted = accept.apply(findings, coverage, ignored, known)
+            findings, more = accept.apply(findings, coverage, ignored, known)
+            accepted = more if accepted is None else accepted + more
         elif args.write_baseline:
             judged = findings
-        text = RENDERERS[args.format](shown, findings, coverage, summary, repository, accepted)
+        if args.format == "sarif":
+            text = sarif.to_sarif(shown, findings, coverage, summary, repository, accepted)
+        else:
+            text = RENDERERS[args.format](shown, findings, coverage, summary, repository, accepted,
+                                          policy=outcome.summary if outcome else None)
     except (package.BadSpec, github.BadSpec) as error:
         option = getattr(error, "option", "target")
         print("le-sus: %s %s: %s" % (option, printable(args.against if option == "--against" else args.target, 400), error), file=sys.stderr)

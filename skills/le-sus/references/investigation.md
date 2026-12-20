@@ -28,3 +28,5 @@ Without running anything from the target, look for installed dependency folders,
 ## False positives
 
 Minified files, security tools, test fixtures and documentation about attacks match many patterns. Say why you dismiss a lead.
+
+A policy (`--policy`) can set a finding aside with a reason and an expiry date. Its suppressions match the rule and a path pattern, not the file's content, so an edit to a suppressed file stays suppressed until the expiry date. Where a file must be judged again after any change, use a baseline instead.

@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and the proj
 
 ### Added
 
+- `--policy FILE`: a project policy, read only from a file outside the target, that leaves rules out, changes severities and sets findings aside with a reason and an expiry date. Expired suppressions report their finding again.
 - CI measures statement coverage of the scanner and fails below the floor set in `.coveragerc` (93%, the measured baseline of 93.61% rounded down). Coverage is a test-only dependency; the scanner is unchanged.
 
 ## [1.10.0] - 2026-12-05
