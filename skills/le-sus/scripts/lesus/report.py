@@ -44,7 +44,7 @@ def _reasons(accepted) -> List[str]:
 
 def to_json(
     target: str, findings: List[Finding], coverage: Coverage, package: Optional[dict] = None, repository: Optional[dict] = None,
-    accepted: Optional[list] = None, inventory: Optional[dict] = None,
+    accepted: Optional[list] = None, inventory: Optional[dict] = None, policy: Optional[dict] = None,
 ) -> str:
     clean = [_clean(f) for f in ordered(findings)]
     seen = seen_coverage(coverage)
@@ -62,9 +62,21 @@ def to_json(
         result["repository"] = repository
     if inventory is not None:
         result["inventory"] = inventory
+    if policy is not None:
+        result["policy"] = policy
     if accepted is not None:
         result["accepted"] = {"count": len(accepted), "findings": [dict(_clean(a.finding), reason=a.reason) for a in accepted]}
     return json.dumps(result, indent=2)
+
+
+def _policy(policy: dict) -> List[str]:
+    return [
+        "## Policy", "",
+        "- `%s`: %d rule(s) left out, %d severity change(s), %d finding(s) set aside, %d suppression(s) expired"
+        % (printable(policy["file"], 200, secrets=False), len(policy["disabled"]), len(policy["overridden"]),
+           policy["suppressed"], policy["expired"]),
+        "",
+    ]
 
 
 def _package(package: dict) -> List[str]:
@@ -120,7 +132,7 @@ def _inventory(about: dict) -> List[str]:
 
 def to_markdown(
     target: str, findings: List[Finding], coverage: Coverage, package: Optional[dict] = None, repository: Optional[dict] = None,
-    accepted: Optional[list] = None, inventory: Optional[dict] = None,
+    accepted: Optional[list] = None, inventory: Optional[dict] = None, policy: Optional[dict] = None,
 ) -> str:
     lines = [
         "# Le Sus report",
@@ -137,6 +149,8 @@ def to_markdown(
         lines += _repository(repository)
     if inventory is not None:
         lines += _inventory(inventory)
+    if policy is not None:
+        lines += _policy(policy)
     lines += ["## Findings", ""]
     if not findings:
         if accepted:

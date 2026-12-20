@@ -230,6 +230,21 @@ python3 -I skills/le-sus/scripts/le_sus.py path/to/target --ignore "LS108:vendor
 
 A baseline entry holds only while the file it came from is byte for byte the same, so any edit brings that file's findings back. Findings that rest on no file, such as registry metadata, cannot be listed. A baseline inside the target is refused, and nothing in a target configures a scan. `--ignore` takes a rule ID with an optional path pattern, where `*` also crosses folders; a pattern without `#` or `!` is matched against the file a hidden part came from, and none reaches a name that points outside the target. Reports say how many findings were set aside and name the high ones.
 
+A project can keep its judgements in a policy file, named with `--policy`. It is JSON, and like a baseline it must lie outside the target. It can leave rules out, change a rule's severity, and set a finding aside for a stated reason until an expiry date:
+
+```json
+{
+  "schema": 1,
+  "disabled_rules": ["LS201"],
+  "severity_overrides": {"LS105": "medium"},
+  "suppressions": [
+    {"rule": "LS105", "path": "scripts/*.sh", "reason": "reviewed build helper", "expires": "2027-06-30"}
+  ]
+}
+```
+
+A suppression stops applying after its expiry date, and its finding is reported again with the reason. Severity changes apply before `--fail-on`. The report names the policy file and what it changed.
+
 ## Browser demo
 
 `web/` is a static page that runs the same scanner in the browser with [Pyodide](https://pyodide.org/). Files are not uploaded.
