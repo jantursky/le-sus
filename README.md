@@ -204,7 +204,7 @@ steps:
   - uses: actions/checkout@v7
     with:
       persist-credentials: false
-  - uses: jantursky/le-sus@v1.11.0
+  - uses: jantursky/le-sus@v1.12.0
     with:
       path: "."
       fail-on: high
